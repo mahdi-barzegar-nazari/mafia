@@ -7,10 +7,11 @@ import { DEFAULT_PLAYERS_COUNT } from './config.js';
 /**
  * The format of a saved game (see `persist` in `core/storage.js`). Bump it when the shape of `gameState` changes:
  * a record of any other version is ignored. Version 2 added `game` and `reveal`. Version 3 (step 3B) changed what
- * `phase` can be: after the reveal it is the engine's own phase (night, morning, day, dusk, ended), and the
- * temporary `moderator` phase is gone.
+ * `phase` can be: after the reveal it is the engine's own phase, and the temporary `moderator` phase is gone.
+ * Version 4 (the vote and night rules fix) adds the engine phases `defense` and `revote`, and the game inside is of
+ * `GAME_SAVE_VERSION` 2 (js/game/constants.js).
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export const gameState = {
     version: SAVE_VERSION,
@@ -46,7 +47,7 @@ export const session = {
     notesShown: false,
     /** the player id picked for the current night step but not yet confirmed, or null; cleared by every action, undo, phase change and page hide */
     nightTarget: null,
-    /** the vote being counted on the day screen: { playerId: count } with only the non-zero counts; reset on every phase change and every undo */
+    /** the vote being counted on the day and revote screens: { playerId: count } with only the non-zero counts; reset on every phase change and every undo */
     voteCounts: {},
     /** the clock reading (see ui/clock.js) at which the last role card was hidden, or null; what the 800 ms hand-off guard measures from */
     cardHiddenAt: null,

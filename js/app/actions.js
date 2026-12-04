@@ -23,12 +23,16 @@ import { advanceReveal, playerCount } from '../ui/revealFlow.js';
 import { hasSavedGame, loadSavedGame } from '../ui/savedGame.js';
 import { applyPlayersCountChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
 import { THEME_STORAGE_KEY, updateThemeMeta } from '../ui/theme.js';
-import { stepCount, tallyOf } from '../ui/voteModel.js';
+import { stepCount, tallyOf, voteModel } from '../ui/voteModel.js';
 
 let lastFocusedElement = null;
 
 /** The phases that show a game: they can only be entered while there is one. */
 const PHASES_WITH_A_GAME = new Set(['reveal', ...GAME_PHASES]);
+
+/** The screens whose button is "Continue" (CONTINUE of the engine), and the two screens with the vote steppers. */
+const CONTINUE_PHASES = new Set(['morning', 'defense', 'dusk']);
+const VOTE_PHASES = new Set(['day', 'revote']);
 
 /** Open the shared confirm dialog with the "discard the game" texts; `onYes` runs only if the person says yes. */
 function confirmDiscard(onYes) {
@@ -218,26 +222,33 @@ export function handleAction(action) {
             play({ type: model.current.action, target: session.nightTarget });
             break;
         }
+        case 'NIGHT_END':
+            // Only a night that waits for it (every required step recorded): the button is not even on screen before.
+            if (!inGame() || gameState.phase !== 'night' || isGuarded()) break;
+            if (!nightModel(getState(gameState.game))?.readyToEnd) break;
+            play({ type: ACTION_TYPES.END_NIGHT });
+            break;
         case 'CONTINUE_GAME':
-            if (!inGame() || (gameState.phase !== 'morning' && gameState.phase !== 'dusk') || isGuarded()) break;
+            if (!inGame() || !CONTINUE_PHASES.has(gameState.phase) || isGuarded()) break;
             play({ type: ACTION_TYPES.CONTINUE });
             break;
         case 'VOTE_STEP': {
-            if (!inGame() || gameState.phase !== 'day' || isGuarded()) break;
-            const state = getState(gameState.game);
+            if (!inGame() || !VOTE_PHASES.has(gameState.phase) || isGuarded()) break;
+            const model = voteModel(getState(gameState.game), session.voteCounts);
             const payload = action.payload;
-            if (!state || payload === null || typeof payload !== 'object') break;
-            const candidateIds = state.players.filter((p) => p.alive).map((p) => p.id);
-            session.voteCounts = stepCount(session.voteCounts, payload.id, payload.delta, candidateIds, candidateIds.length);
+            if (!model || payload === null || typeof payload !== 'object') break;
+            // The candidates of this vote (the defenders in the second one), each from 0 to alive - 1.
+            const candidateIds = model.rows.map((row) => row.id);
+            session.voteCounts = stepCount(session.voteCounts, payload.id, payload.delta, candidateIds, model.maxVotes);
             commitState();
             break;
         }
         case 'VOTE_CLOSE': {
-            if (!inGame() || gameState.phase !== 'day' || isGuarded()) break;
-            const state = getState(gameState.game);
-            if (!state) break;
-            const candidateIds = state.players.filter((p) => p.alive).map((p) => p.id);
-            play({ type: ACTION_TYPES.CAST_VOTES, tally: tallyOf(session.voteCounts, candidateIds, candidateIds.length) });
+            if (!inGame() || !VOTE_PHASES.has(gameState.phase) || isGuarded()) break;
+            const model = voteModel(getState(gameState.game), session.voteCounts);
+            if (!model) break;
+            const candidateIds = model.rows.map((row) => row.id);
+            play({ type: ACTION_TYPES.CAST_VOTES, tally: tallyOf(session.voteCounts, candidateIds, model.maxVotes) });
             break;
         }
         case 'UNDO_GAME': {

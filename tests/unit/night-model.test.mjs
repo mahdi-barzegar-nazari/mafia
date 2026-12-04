@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyAction, getState } from '../../js/game/engine.js';
 import { STEP_ACTIONS, STEP_STATUS, isOfferedTarget, nightModel, stepStatus } from '../../js/ui/nightModel.js';
-import { CONTINUE, check, eight, eightGodfather, kill, newGame, play, save, votes } from './helpers/gameKit.mjs';
+import { CONTINUE, END, check, eight, eightGodfather, kill, newGame, play, save, votes } from './helpers/gameKit.mjs';
 
 const STEPS = ['mafia', 'doctor', 'detective'];
 
@@ -31,9 +31,10 @@ function syntheticNight({ doctorAlive, detectiveAlive, done }) {
         phase: 'night',
         round: 2,
         players,
-        rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true },
+        rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true },
         mafiaTeamIds: ['p1'],
         step: required[done] ?? null,
+        readyToEnd: done >= required.length,
         steps,
         inputs: { mafia: null, doctor: null, detective: null },
         announcement: null,
@@ -60,16 +61,23 @@ describe('the status of each step, for every combination of living roles and eve
     for (const doctorAlive of [true, false]) {
         for (const detectiveAlive of [true, false]) {
             const required = 1 + Number(doctorAlive) + Number(detectiveAlive);
-            // `done` counts the required steps already recorded; all of them recorded would be the morning, not a night.
-            for (let done = 0; done < required; done++) {
+            // `done` counts the required steps already recorded; all of them recorded is the night that is ready to end.
+            for (let done = 0; done <= required; done++) {
                 const label = `doctor ${doctorAlive ? 'alive' : 'dead'}, detective ${detectiveAlive ? 'alive' : 'dead'}, ${done} step(s) done`;
                 it(label, () => {
                     const spec = { doctorAlive, detectiveAlive, done };
                     const model = nightModel(syntheticNight(spec));
                     assert.deepEqual(model.items.map((item) => item.step), STEPS, 'always three steps, in this order');
                     assert.deepEqual(model.items.map((item) => item.status), expectedStatuses(spec));
-                    assert.equal(model.items.filter((item) => item.status === STEP_STATUS.CURRENT).length, 1, 'exactly one step is current');
-                    assert.equal(model.current.step, model.items.find((item) => item.status === STEP_STATUS.CURRENT).step);
+                    if (done < required) {
+                        assert.equal(model.items.filter((item) => item.status === STEP_STATUS.CURRENT).length, 1, 'exactly one step is current');
+                        assert.equal(model.current.step, model.items.find((item) => item.status === STEP_STATUS.CURRENT).step);
+                        assert.equal(model.readyToEnd, false);
+                    } else {
+                        assert.equal(model.items.filter((item) => item.status === STEP_STATUS.CURRENT).length, 0, 'ready to end: no step is current');
+                        assert.equal(model.current, null);
+                        assert.equal(model.readyToEnd, true);
+                    }
                     assert.equal(model.round, 2);
                 });
             }
@@ -96,15 +104,33 @@ describe('the night of a real game', () => {
         assert.equal(model.round, 1);
     });
 
-    it('each recorded step turns to done and the next becomes current, until the night resolves (then it is no night)', () => {
+    it('each recorded step turns to done and the next becomes current, then the night is ready to end, and END_NIGHT makes it no night', () => {
         let game = eight();
         const seen = [];
+        const ready = [];
         for (const action of [kill('p5'), save('p6'), check('p1')]) {
-            seen.push(nightModel(getState(game)).items.map((item) => item.status).join());
+            const model = nightModel(getState(game));
+            seen.push(model.items.map((item) => item.status).join());
+            ready.push(model.readyToEnd);
             game = play(game, action);
         }
         assert.deepEqual(seen, ['current,waiting,waiting', 'done,current,waiting', 'done,done,current']);
+        assert.deepEqual(ready, [false, false, false]);
+        const last = nightModel(getState(game));
+        assert.deepEqual(last.items.map((item) => item.status), ['done', 'done', 'done']);
+        assert.equal(last.current, null, 'no step to play: only the end of the night is left');
+        assert.equal(last.readyToEnd, true);
+        game = play(game, END);
         assert.equal(nightModel(getState(game)), null, 'the morning has no night screen');
+    });
+
+    it('a night whose last role is dead is ready to end right after the last living step (the pause line stays on the screen)', () => {
+        const game = play(eight(), kill('p4'), save('p5'), check('p1'), END, CONTINUE, votes({}), CONTINUE, kill('p6'), save('p7'));
+        const model = nightModel(getState(game));
+        assert.deepEqual(model.items.map((i) => i.status), ['done', 'done', 'nobody']);
+        assert.equal(model.readyToEnd, true);
+        assert.equal(model.current, null);
+        assert.equal(model.detective, null, 'there was no detective to answer');
     });
 
     it('a game of 3 has no doctor from the start: that step is "nobody alive" and the night is two steps long', () => {
@@ -117,27 +143,27 @@ describe('the night of a real game', () => {
 
     it('a doctor killed in the night is "nobody alive" in the next one, a detective too, both together too', () => {
         // night 1: the mafia kill the doctor (p3), the doctor saves somebody else
-        const doctorDead = play(eight(), kill('p3'), save('p5'), check('p1'), CONTINUE, votes({}), CONTINUE);
+        const doctorDead = play(eight(), kill('p3'), save('p5'), check('p1'), END, CONTINUE, votes({}), CONTINUE);
         assert.deepEqual(nightModel(getState(doctorDead)).items.map((i) => i.status), ['current', 'nobody', 'waiting']);
         // night 1: the detective (p4) is killed
-        const detectiveDead = play(eight(), kill('p4'), save('p5'), check('p1'), CONTINUE, votes({}), CONTINUE);
+        const detectiveDead = play(eight(), kill('p4'), save('p5'), check('p1'), END, CONTINUE, votes({}), CONTINUE);
         assert.deepEqual(nightModel(getState(detectiveDead)).items.map((i) => i.status), ['current', 'waiting', 'nobody']);
         // both gone: the doctor killed at night, the detective voted out
-        const both = play(eight(), kill('p3'), save('p5'), check('p1'), CONTINUE, votes({ p4: 3 }), CONTINUE);
+        const both = play(eight({ defense: false }), kill('p3'), save('p5'), check('p1'), END, CONTINUE, votes({ p4: 4 }), CONTINUE);
         const model = nightModel(getState(both));
         assert.deepEqual(model.items.map((i) => i.status), ['current', 'nobody', 'nobody']);
         assert.equal(model.round, 2);
     });
 
     it('after the mafia step, a step nobody is alive for is skipped by the engine: the next living step is the current one', () => {
-        const game = play(eight(), kill('p3'), save('p5'), check('p1'), CONTINUE, votes({}), CONTINUE, kill('p5'));
+        const game = play(eight(), kill('p3'), save('p5'), check('p1'), END, CONTINUE, votes({}), CONTINUE, kill('p5'));
         const model = nightModel(getState(game));
         assert.deepEqual(model.items.map((i) => i.status), ['done', 'nobody', 'current']);
         assert.equal(model.current.step, 'detective');
     });
 
     it('is null for every phase that is not a night, and for nothing at all', () => {
-        const morning = play(eight(), kill('p5'), save('p6'), check('p1'));
+        const morning = play(eight(), kill('p5'), save('p6'), check('p1'), END);
         assert.equal(nightModel(getState(morning)), null);
         assert.equal(nightModel(getState(play(morning, CONTINUE))), null, 'day');
         assert.equal(nightModel(null), null);
@@ -148,17 +174,19 @@ describe('the night of a real game', () => {
 describe('what the current step offers', () => {
     const idsOf = (model) => model.current.targets.map((target) => target.id);
 
-    it('the mafia step offers every living player, a member of its own team included, in player order', () => {
+    it('the mafia step offers every living player who is NOT on the mafia team (no mafia, no godfather), in player order', () => {
         const model = nightModel(getState(eight()));
-        assert.deepEqual(idsOf(model), ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']);
-        assert.deepEqual(model.current.targets[0], { id: 'p1', name: 'P1' });
+        assert.deepEqual(idsOf(model), ['p3', 'p4', 'p5', 'p6', 'p7', 'p8']);
+        assert.deepEqual(model.current.targets[0], { id: 'p3', name: 'P3' });
         assert.equal(model.current.action, 'MAFIA_KILL');
+        assert.deepEqual(idsOf(nightModel(getState(eightGodfather()))), ['p3', 'p4', 'p5', 'p6', 'p7', 'p8'], 'the godfather is not offered either');
     });
 
     it('the dead are never offered', () => {
-        const game = play(eight(), kill('p5'), save('p6'), check('p1'), CONTINUE, votes({ p2: 2 }), CONTINUE);
-        assert.deepEqual(idsOf(nightModel(getState(game))), ['p1', 'p3', 'p4', 'p6', 'p7', 'p8'].filter((id) => id !== 'p5'));
-        assert.ok(!idsOf(nightModel(getState(game))).includes('p5'), 'p5 died in the night and p2 by the vote: neither is offered');
+        const game = play(eight({ defense: false }), kill('p5'), save('p6'), check('p1'), END, CONTINUE, votes({ p6: 4 }), CONTINUE);
+        assert.deepEqual(idsOf(nightModel(getState(game))), ['p3', 'p4', 'p7', 'p8']);
+        assert.ok(!idsOf(nightModel(getState(game))).includes('p5'), 'p5 died in the night and p6 by the vote: neither is offered');
+        assert.ok(!idsOf(nightModel(getState(game))).includes('p6'));
     });
 
     it('the doctor may pick themselves while the rule allows it, and the note about it stays off', () => {
@@ -177,12 +205,12 @@ describe('what the current step offers', () => {
     });
 
     it('with "once", the doctor\'s name is missing in the nights after the self-save was used', () => {
-        const used = play(eight(), kill('p5'), save('p3'), check('p1'), CONTINUE, votes({}), CONTINUE, kill('p6'));
+        const used = play(eight(), kill('p5'), save('p3'), check('p1'), END, CONTINUE, votes({}), CONTINUE, kill('p6'));
         const model = nightModel(getState(used));
         assert.ok(!idsOf(model).includes('p3'));
         assert.equal(model.current.doctorCannotPickSelf, true);
         // with "always" it never goes missing
-        const always = play(eight({ doctorSelfSave: 'always' }), kill('p5'), save('p3'), check('p1'), CONTINUE, votes({}), CONTINUE, kill('p6'));
+        const always = play(eight({ doctorSelfSave: 'always' }), kill('p5'), save('p3'), check('p1'), END, CONTINUE, votes({}), CONTINUE, kill('p6'));
         assert.ok(idsOf(nightModel(getState(always))).includes('p3'));
     });
 
@@ -214,7 +242,7 @@ describe('what the current step offers', () => {
         assert.equal(nightModel(getState(eightGodfather())).current.withGodfather, true);
         assert.equal(nightModel(getState(eight())).current.withGodfather, false);
         // the godfather (p2) is voted out by day 1
-        const gone = play(eightGodfather(), kill('p5'), save('p6'), check('p1'), CONTINUE, votes({ p2: 3 }), CONTINUE);
+        const gone = play(eightGodfather({ defense: false }), kill('p5'), save('p6'), check('p1'), END, CONTINUE, votes({ p2: 4 }), CONTINUE);
         assert.equal(nightModel(getState(gone)).current.withGodfather, false);
     });
 
@@ -233,6 +261,45 @@ describe('the model holds nothing about a chosen target', () => {
         const text = JSON.stringify(model.items);
         assert.ok(!text.includes('p7'));
         assert.deepEqual(model.items[0], { step: 'mafia', status: 'done' });
-        assert.deepEqual(Object.keys(model).sort(), ['current', 'items', 'round']);
+        assert.deepEqual(Object.keys(model).sort(), ['current', 'detective', 'items', 'readyToEnd', 'round']);
+        assert.equal(model.detective, null, 'and the detective has not answered yet');
+    });
+
+    it('after the doctor\'s save and the mafia\'s kill are recorded the model still shows no target', () => {
+        const model = nightModel(getState(play(eight(), kill('p7'), save('p7'))));
+        const text = JSON.stringify({ items: model.items, readyToEnd: model.readyToEnd, detective: model.detective });
+        assert.ok(!text.includes('p7'));
+    });
+});
+
+describe('the detective\'s answer: the one thing about a chosen target the night shows', () => {
+    const answerAfter = (game, target) => nightModel(getState(play(game, kill('p5'), save('p6'), check(target)))).detective;
+
+    it('is null until the check is recorded, and at once readable after it: the target and whether it is mafia', () => {
+        assert.equal(nightModel(getState(play(eight(), kill('p5'), save('p6')))).detective, null);
+        assert.deepEqual(answerAfter(eight(), 'p1'), { id: 'p1', name: 'P1', isMafia: true });
+        assert.deepEqual(answerAfter(eight(), 'p7'), { id: 'p7', name: 'P7', isMafia: false });
+        assert.deepEqual(answerAfter(eight(), 'p3'), { id: 'p3', name: 'P3', isMafia: false });
+    });
+
+    it('reads the godfather as not mafia', () => {
+        assert.deepEqual(answerAfter(eightGodfather(), 'p2'), { id: 'p2', name: 'P2', isMafia: false });
+        assert.deepEqual(answerAfter(eightGodfather(), 'p1'), { id: 'p1', name: 'P1', isMafia: true });
+    });
+
+    it('is shown together with the ready-to-end flag, and carries no role and nothing else', () => {
+        const model = nightModel(getState(play(eight(), kill('p5'), save('p6'), check('p1'))));
+        assert.equal(model.readyToEnd, true);
+        assert.deepEqual(Object.keys(model.detective).sort(), ['id', 'isMafia', 'name']);
+        assert.ok(!JSON.stringify(model).includes('role'));
+        assert.ok(!JSON.stringify(model).includes('p5'), 'the mafia\'s target is not in it');
+        assert.ok(!JSON.stringify(model.items).includes('p6'), 'the doctor\'s save is not in it');
+    });
+
+    it('is gone with the night: no night model after END_NIGHT, and a fresh null in the next night', () => {
+        const morning = play(eight(), kill('p5'), save('p6'), check('p1'), END);
+        assert.equal(nightModel(getState(morning)), null);
+        const night2 = play(morning, CONTINUE, votes({}), CONTINUE);
+        assert.equal(nightModel(getState(night2)).detective, null);
     });
 });

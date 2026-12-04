@@ -42,9 +42,10 @@ describe('the numbers of the form agree with the engine', () => {
         assert.deepEqual({ ...model.FORM_DEFAULT_RULES }, {
             doctorSelfSave: DEFAULT_RULES.doctorSelfSave,
             godfather: DEFAULT_RULES.godfather,
-            revealRoleOnDeath: DEFAULT_RULES.revealRoleOnDeath
+            revealRoleOnDeath: DEFAULT_RULES.revealRoleOnDeath,
+            defense: DEFAULT_RULES.defense
         });
-        assert.deepEqual({ ...model.FORM_DEFAULT_RULES }, { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true });
+        assert.deepEqual({ ...model.FORM_DEFAULT_RULES }, { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true });
     });
 });
 
@@ -203,11 +204,11 @@ describe('every error code of createGame has a message', () => {
 describe('dealGame', () => {
     it('deals a game from typed names: trimmed, in order, one role each, with the roles of the rules', () => {
         const names = ['  Ali ', 'Sara', 'Reza', 'Nima', 'Mina', 'Omid', 'Kian', 'Roya'];
-        const result = model.dealGame(names, { doctorSelfSave: 'never', godfather: true, revealRoleOnDeath: false }, seeded(5));
+        const result = model.dealGame(names, { doctorSelfSave: 'never', godfather: true, revealRoleOnDeath: false, defense: false }, seeded(5));
         assert.equal(result.ok, true);
         const { players, rules } = result.game.setup;
         assert.deepEqual(players.map((p) => p.name), ['Ali', 'Sara', 'Reza', 'Nima', 'Mina', 'Omid', 'Kian', 'Roya']);
-        assert.deepEqual(rules, { doctorSelfSave: 'never', godfather: true, revealRoleOnDeath: false });
+        assert.deepEqual(rules, { doctorSelfSave: 'never', godfather: true, revealRoleOnDeath: false, defense: false });
         assert.equal(players.filter((p) => p.role === 'godfather').length, 1);
         assert.equal(players.filter((p) => p.role === 'doctor').length, 1);
         assert.equal(players.filter((p) => p.role === 'detective').length, 1);
@@ -255,8 +256,9 @@ describe('dealGame', () => {
 });
 
 describe('readFormRules', () => {
-    it('reads the select and the two switches', () => {
-        assert.deepEqual(model.readFormRules({ doctorSelfSave: 'always', godfather: true, revealRoleOnDeath: false }, 8), { doctorSelfSave: 'always', godfather: true, revealRoleOnDeath: false });
+    it('reads the select and the three switches', () => {
+        assert.deepEqual(model.readFormRules({ doctorSelfSave: 'always', godfather: true, revealRoleOnDeath: false, defense: false }, 8), { doctorSelfSave: 'always', godfather: true, revealRoleOnDeath: false, defense: false });
+        assert.equal(model.readFormRules({ doctorSelfSave: 'always', godfather: true, revealRoleOnDeath: false, defense: true }, 8).defense, true);
     });
 
     it('a godfather switch that is on but not allowed for the count asks for nothing', () => {

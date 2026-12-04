@@ -65,6 +65,12 @@ for (const lang of LANGS) {
                         await assertFitsPhone(page, `${where} info dialog`);
                         await assertReadable(page, ['#info-modal-title', '#info-modal-desc'], `${where} info dialog`);
                         await page.click('#btn-info-modal-close');
+                        // The help text of the new defense option is the longest one: it must fit and be readable too.
+                        await page.click('#btn-info-defense');
+                        await page.waitForSelector('#info-modal:not(.hidden)');
+                        await assertFitsPhone(page, `${where} defense info dialog`);
+                        await assertReadable(page, ['#info-modal-title', '#info-modal-desc'], `${where} defense info dialog`);
+                        await page.click('#btn-info-modal-close');
 
                         await deal(page);
                         await assertFitsPhone(page, `${where} gate`);
@@ -125,7 +131,7 @@ for (const lang of LANGS) {
                     await page.waitForSelector('#screen-setup:not(.hidden)');
                     assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H2');
 
-                    // The form: the count, the names, the three rules and their help buttons, deal.
+                    // The form: the count, the names, the four rules and their help buttons, deal.
                     await tabTo(page, 'setup-players-count');
                     await page.keyboard.press('ControlOrMeta+A');
                     await page.keyboard.type('6');

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyAction, getState, undo } from '../../js/game/engine.js';
-import { CONTINUE, assertRefused, check, deadIds, eight, eightGodfather, kill, newGame, play, save, toNextNight, votes } from './helpers/gameKit.mjs';
+import { CONTINUE, END, assertRefused, check, deadIds, eight, eightGodfather, kill, newGame, play, save, toNextNight, votes } from './helpers/gameKit.mjs';
 
 const STEP = (step, alive = true, done = false) => ({ step, alive, required: alive, skippable: !alive, done });
 
@@ -41,9 +41,10 @@ describe('the first night', () => {
 });
 
 describe('the order of the steps', () => {
-    it('runs mafia, then doctor, then detective, and resolves when the last one is recorded', () => {
+    it('runs mafia, then doctor, then detective, then waits (ready to end) and resolves only on END_NIGHT', () => {
         let g = eight();
         assert.equal(getState(g).step, 'mafia');
+        assert.equal(getState(g).readyToEnd, false);
         g = play(g, kill('p5'));
         let s = getState(g);
         assert.equal(s.step, 'doctor');
@@ -52,14 +53,24 @@ describe('the order of the steps', () => {
         g = play(g, save('p6'));
         s = getState(g);
         assert.equal(s.step, 'detective');
+        assert.equal(s.readyToEnd, false);
         assert.deepEqual(s.inputs.doctor, { target: 'p6' });
         assert.deepEqual(s.steps.map((x) => x.done), [true, true, false]);
         g = play(g, check('p1'));
         s = getState(g);
-        assert.equal(s.phase, 'morning');
+        assert.equal(s.phase, 'night', 'the last step does not resolve the night by itself');
         assert.equal(s.step, null);
+        assert.equal(s.readyToEnd, true);
         assert.deepEqual(s.inputs.detective, { target: 'p1', isMafia: true });
         assert.deepEqual(s.steps.map((x) => x.done), [true, true, true]);
+        assert.ok(s.players.every((p) => p.alive), 'nobody has died yet');
+        assert.equal(s.announcement, null);
+        g = play(g, END);
+        s = getState(g);
+        assert.equal(s.phase, 'morning');
+        assert.equal(s.step, null);
+        assert.equal(s.readyToEnd, false);
+        assert.deepEqual(s.inputs.detective, { target: 'p1', isMafia: true }, 'the night record stays for the morning');
     });
 
     it('refuses a step out of order: WRONG_STEP', () => {
@@ -79,8 +90,10 @@ describe('the order of the steps', () => {
         assert.deepEqual(getState(corrected).inputs.mafia, { target: 'p6' });
     });
 
-    it('refuses a night action once the night has resolved: WRONG_PHASE', () => {
-        const g = play(eight(), kill('p5'), save('p6'), check('p1'));
+    it('refuses a night action once every step is recorded (STEP_ALREADY_DONE) and once the night has resolved (WRONG_PHASE)', () => {
+        const ready = play(eight(), kill('p5'), save('p6'), check('p1'));
+        for (const a of [kill('p6'), save('p6'), check('p6')]) assertRefused(ready, a, 'STEP_ALREADY_DONE');
+        const g = play(ready, END);
         for (const a of [kill('p6'), save('p6'), check('p6')]) assertRefused(g, a, 'WRONG_PHASE');
     });
 
@@ -104,7 +117,7 @@ describe('the target', () => {
     });
 
     it('must be alive: TARGET_DEAD, for all three actions', () => {
-        const night2 = toNextNight(play(eight(), kill('p5'), save('p6'), check('p1')));
+        const night2 = toNextNight(play(eight(), kill('p5'), save('p6'), check('p1'), END));
         assert.deepEqual(deadIds(getState(night2)), ['p5']);
         assertRefused(night2, kill('p5'), 'TARGET_DEAD');
         const afterKill = play(night2, kill('p6'));
@@ -113,33 +126,41 @@ describe('the target', () => {
         assertRefused(afterSave, check('p5'), 'TARGET_DEAD');
     });
 
-    it('may be a mafia member for the kill (the mafia team may kill one of its own)', () => {
-        const g = play(eight(), kill('p2'), save('p5'), check('p6'));
-        const s = getState(g);
-        assert.deepEqual(deadIds(s), ['p2']);
-        assert.deepEqual(s.announcement, { deaths: [{ id: 'p2', role: 'mafia' }], nobodyDied: false });
-        assert.equal(s.winner, null, '1 mafia against 6 others: the game goes on');
-        assert.equal(getState(toNextNight(g)).step, 'mafia', 'one mafia is alive, so the mafia step is still required');
+    it('may NOT be a mafia-team member for the kill: TARGET_IS_MAFIA (a mafia, and the godfather too)', () => {
+        for (const target of ['p1', 'p2']) assertRefused(eight(), kill(target), 'TARGET_IS_MAFIA');
+        for (const target of ['p1', 'p2']) assertRefused(eightGodfather(), kill(target), 'TARGET_IS_MAFIA');
+        // the refusal records nothing: the same step still takes a legal target
+        const g = play(eight(), kill('p5'));
+        assert.deepEqual(getState(g).inputs.mafia, { target: 'p5' });
     });
 
-    it('may be the mafia team\'s own killer, a doctor, a detective: any living player', () => {
-        for (const target of ['p1', 'p2', 'p3', 'p4', 'p5']) {
-            const g = play(eight(), kill(target), save('p8'), check('p5'));
-            assert.deepEqual(deadIds(getState(g)), [target]);
+    it('may be any other living player: the doctor, the detective, a citizen', () => {
+        for (const target of ['p3', 'p4', 'p5', 'p6', 'p7', 'p8']) {
+            const g = play(eight(), kill(target), save(target === 'p5' ? 'p6' : 'p5'), check('p1'), END);
+            assert.deepEqual(deadIds(getState(g)), [target], target);
         }
+    });
+
+    it('checks that the target is known and alive before it checks the team: a dead mafia is TARGET_DEAD', () => {
+        // p1 is voted out in day 1 (defense off: the one player with the top count is out at once)
+        const night2 = play(eight({ defense: false }), kill('p5'), save('p6'), check('p1'), END, CONTINUE, votes({ p1: 4 }), CONTINUE);
+        assert.deepEqual(deadIds(getState(night2)), ['p1', 'p5']);
+        assertRefused(night2, kill('p1'), 'TARGET_DEAD');
+        assertRefused(night2, kill('p2'), 'TARGET_IS_MAFIA');
+        assertRefused(night2, { type: 'MAFIA_KILL', target: 'nobody' }, 'UNKNOWN_PLAYER');
     });
 });
 
 describe('the kill and the save', () => {
     it('kills the target and announces it, with its role', () => {
-        const s = getState(play(eight(), kill('p5'), save('p6'), check('p1')));
+        const s = getState(play(eight(), kill('p5'), save('p6'), check('p1'), END));
         assert.deepEqual(deadIds(s), ['p5']);
         assert.deepEqual(s.announcement, { deaths: [{ id: 'p5', role: 'citizen' }], nobodyDied: false });
         assert.equal(s.savedByDoctor, false);
     });
 
     it('lets the doctor\'s save cancel the kill on the same player', () => {
-        const s = getState(play(eight(), kill('p5'), save('p5'), check('p1')));
+        const s = getState(play(eight(), kill('p5'), save('p5'), check('p1'), END));
         assert.deepEqual(deadIds(s), []);
         assert.deepEqual(s.announcement, { deaths: [], nobodyDied: true });
         assert.equal(s.savedByDoctor, true);
@@ -148,7 +169,7 @@ describe('the kill and the save', () => {
 
     it('does not let a save of another player cancel the kill', () => {
         for (const saved of ['p1', 'p3', 'p4', 'p6', 'p8']) {
-            const s = getState(play(eight(), kill('p5'), save(saved), check('p1')));
+            const s = getState(play(eight(), kill('p5'), save(saved), check('p1'), END));
             assert.deepEqual(deadIds(s), ['p5'], `saved ${saved}`);
             assert.equal(s.savedByDoctor, false);
             assert.equal(s.announcement.nobodyDied, false);
@@ -156,19 +177,19 @@ describe('the kill and the save', () => {
     });
 
     it('saves the doctor too when he is the target of the kill and of his own save', () => {
-        const s = getState(play(eight(), kill('p3'), save('p3'), check('p1')));
+        const s = getState(play(eight(), kill('p3'), save('p3'), check('p1'), END));
         assert.deepEqual(deadIds(s), []);
         assert.equal(s.savedByDoctor, true);
     });
 
     it('kills the doctor, and the save he made that night is then moot', () => {
-        const s = getState(play(eight(), kill('p3'), save('p5'), check('p1')));
+        const s = getState(play(eight(), kill('p3'), save('p5'), check('p1'), END));
         assert.deepEqual(deadIds(s), ['p3']);
         assert.equal(s.savedByDoctor, false);
     });
 
     it('resets the night record at the next night', () => {
-        const g = toNextNight(play(eight(), kill('p5'), save('p5'), check('p1')));
+        const g = toNextNight(play(eight(), kill('p5'), save('p5'), check('p1'), END));
         const s = getState(g);
         assert.equal(s.round, 2);
         assert.equal(s.savedByDoctor, false);
@@ -180,13 +201,13 @@ describe('the kill and the save', () => {
 describe('what the announcement says', () => {
     it('has exactly deaths and nobodyDied, whatever happened in the night', () => {
         for (const saved of ['p5', 'p6']) {
-            const s = getState(play(eight(), kill('p5'), save(saved), check('p1')));
+            const s = getState(play(eight(), kill('p5'), save(saved), check('p1'), END));
             assert.deepEqual(Object.keys(s.announcement).sort(), ['deaths', 'nobodyDied']);
         }
     });
 
     it('never mentions the doctor\'s save: savedByDoctor is a separate moderator-only field', () => {
-        const s = getState(play(eight(), kill('p5'), save('p5'), check('p1')));
+        const s = getState(play(eight(), kill('p5'), save('p5'), check('p1'), END));
         assert.equal(s.savedByDoctor, true);
         assert.ok(!JSON.stringify(s.announcement).toLowerCase().includes('sav'));
         assert.ok(!('savedByDoctor' in s.announcement));
@@ -195,20 +216,20 @@ describe('what the announcement says', () => {
     });
 
     it('announces a saved night as the empty one, so the table cannot tell a save from no kill', () => {
-        const saved = getState(play(eight(), kill('p5'), save('p5'), check('p1'))).announcement;
+        const saved = getState(play(eight(), kill('p5'), save('p5'), check('p1'), END)).announcement;
         assert.deepEqual(saved, { deaths: [], nobodyDied: true });
     });
 
     it('with revealRoleOnDeath on (the default) names the role of the dead', () => {
         for (const rules of [undefined, {}, { revealRoleOnDeath: true }]) {
-            const s = getState(play(eight(rules), kill('p4'), save('p5'), check('p1')));
+            const s = getState(play(eight(rules), kill('p4'), save('p5'), check('p1'), END));
             assert.deepEqual(s.announcement.deaths, [{ id: 'p4', role: 'detective' }]);
             assert.deepEqual(Object.keys(s.announcement.deaths[0]), ['id', 'role']);
         }
     });
 
     it('with revealRoleOnDeath off says only who died', () => {
-        const s = getState(play(eight({ revealRoleOnDeath: false }), kill('p4'), save('p5'), check('p1')));
+        const s = getState(play(eight({ revealRoleOnDeath: false }), kill('p4'), save('p5'), check('p1'), END));
         assert.deepEqual(s.announcement, { deaths: [{ id: 'p4' }], nobodyDied: false });
         assert.ok(!JSON.stringify(s.announcement).includes('detective'));
         // the moderator's players list still has the role
@@ -221,6 +242,8 @@ describe('what the announcement says', () => {
         g = play(g, kill('p5'), save('p6'));
         assert.equal(getState(g).announcement, null);
         g = play(g, check('p1'));
+        assert.equal(getState(g).announcement, null, 'still null while the night waits for END_NIGHT');
+        g = play(g, END);
         assert.notEqual(getState(g).announcement, null);
         g = play(g, CONTINUE);
         assert.equal(getState(g).phase, 'day');
@@ -235,7 +258,7 @@ describe('the doctor saving himself', () => {
         assert.equal(getState(g).doctorSelfSaveUsed, false);
         assert.equal(getState(g).step, 'doctor');
         assert.equal(getState(play(g, save('p6'))).doctorSelfSaveUsed, false, 'saving another is fine');
-        const night2 = toNextNight(play(g, save('p6'), check('p1')));
+        const night2 = toNextNight(play(g, save('p6'), check('p1'), END));
         assertRefused(play(night2, kill('p6')), save('p3'), 'SELF_SAVE_NOT_ALLOWED');
     });
 
@@ -245,7 +268,7 @@ describe('the doctor saving himself', () => {
             assert.equal(getState(g).doctorSelfSaveUsed, false);
             g = play(g, save('p3'));
             assert.equal(getState(g).doctorSelfSaveUsed, true);
-            g = toNextNight(play(g, check('p1')));
+            g = toNextNight(play(g, check('p1'), END));
             assert.equal(getState(g).doctorSelfSaveUsed, true, 'the mark stays');
             g = play(g, kill('p6'));
             assertRefused(g, save('p3'), 'SELF_SAVE_NOT_ALLOWED');
@@ -254,7 +277,7 @@ describe('the doctor saving himself', () => {
     });
 
     it('once: a refused or a different save does not use it up', () => {
-        const g = toNextNight(play(eight(), kill('p5'), save('p6'), check('p1')));
+        const g = toNextNight(play(eight(), kill('p5'), save('p6'), check('p1'), END));
         assert.equal(getState(g).doctorSelfSaveUsed, false);
         assert.equal(getState(play(g, kill('p6'), save('p3'))).doctorSelfSaveUsed, true, 'still available in round 2');
     });
@@ -266,14 +289,14 @@ describe('the doctor saving himself', () => {
         assert.equal(getState(freed).doctorSelfSaveUsed, false);
         assert.equal(getState(play(freed, save('p3'))).doctorSelfSaveUsed, true, 'and it can be used again');
         // undone from further away: the mark follows the action, not the night
-        let later = toNextNight(play(afterSave, check('p1')));
+        let later = toNextNight(play(afterSave, check('p1'), END));
         assert.equal(getState(later).doctorSelfSaveUsed, true);
         while (getState(later).doctorSelfSaveUsed) later = undo(later).game;
         assert.deepEqual(later.actions.map((a) => a.type), ['MAFIA_KILL'], 'it was freed exactly when the self-save was undone');
     });
 
     it('once: the self-save counts when it cancels a kill on the doctor, too', () => {
-        let g = toNextNight(play(eight(), kill('p3'), save('p3'), check('p1')));
+        let g = toNextNight(play(eight(), kill('p3'), save('p3'), check('p1'), END));
         assert.equal(getState(g).doctorSelfSaveUsed, true);
         g = play(g, kill('p3'));
         assertRefused(g, save('p3'), 'SELF_SAVE_NOT_ALLOWED');
@@ -285,7 +308,7 @@ describe('the doctor saving himself', () => {
             g = play(g, kill('p3'), save('p3'));
             const s = getState(g);
             assert.equal(s.doctorSelfSaveUsed, false, `round ${round}`);
-            g = toNextNight(play(g, check('p1')));
+            g = toNextNight(play(g, check('p1'), END));
             assert.equal(getState(g).round, round + 1);
         }
         assert.ok(getState(g).players.every((p) => p.alive), 'every self-save cancelled the kill on the doctor');
@@ -300,8 +323,8 @@ describe('the doctor saving himself', () => {
 });
 
 describe('a step whose role is all dead', () => {
-    const kill1 = (rules) => toNextNight(play(eight(rules), kill('p3'), save('p5'), check('p1'))); // the doctor dies in night 1
-    const kill4 = (rules) => toNextNight(play(eight(rules), kill('p4'), save('p5'), check('p1'))); // the detective dies in night 1
+    const kill1 = (rules) => toNextNight(play(eight(rules), kill('p3'), save('p5'), check('p1'), END)); // the doctor dies in night 1
+    const kill4 = (rules) => toNextNight(play(eight(rules), kill('p4'), save('p5'), check('p1'), END)); // the detective dies in night 1
 
     it('lists a dead doctor as alive:false, skippable:true, not required, and does not wait for him', () => {
         const g = kill1();
@@ -310,7 +333,7 @@ describe('a step whose role is all dead', () => {
         assert.equal(s.step, 'mafia');
         const afterKill = play(g, kill('p5'));
         assert.equal(getState(afterKill).step, 'detective', 'the doctor step is skipped');
-        const done = getState(play(afterKill, check('p1')));
+        const done = getState(play(afterKill, check('p1'), END));
         assert.equal(done.phase, 'morning');
         assert.deepEqual(done.players.filter((p) => !p.alive).map((p) => p.id), ['p3', 'p5']);
     });
@@ -322,40 +345,48 @@ describe('a step whose role is all dead', () => {
         assertRefused(play(g, kill('p6')), save('p6'), 'WRONG_STEP');
     });
 
-    it('lists a dead detective the same way, and resolves right after the doctor', () => {
+    it('lists a dead detective the same way, and is ready to end right after the doctor', () => {
         const g = kill4();
         assert.deepEqual(getState(g).steps, [STEP('mafia'), STEP('doctor'), STEP('detective', false)]);
         assertRefused(g, check('p5'), 'WRONG_STEP');
         const afterKill = play(g, kill('p6'));
         assertRefused(afterKill, check('p1'), 'WRONG_STEP');
-        const s = getState(play(afterKill, save('p7')));
+        const ready = play(afterKill, save('p7'));
+        assert.equal(getState(ready).phase, 'night', 'no detective to wait for, but the night still waits for END_NIGHT');
+        assert.equal(getState(ready).readyToEnd, true);
+        assert.equal(getState(ready).step, null);
+        assertRefused(ready, check('p1'), 'WRONG_STEP');
+        const s = getState(play(ready, END));
         assert.equal(s.phase, 'morning');
         assert.equal(s.inputs.detective, null);
         assert.deepEqual(s.players.filter((p) => !p.alive).map((p) => p.id), ['p4', 'p6']);
-        assertRefused(play(afterKill, save('p7')), check('p1'), 'WRONG_PHASE');
+        assertRefused(play(ready, END), check('p1'), 'WRONG_PHASE');
     });
 
     it('needs only the mafia step when both are dead', () => {
-        let g = play(eight(), kill('p4'), save('p5'), check('p1'));
-        g = play(g, CONTINUE, votes({ p3: 3, p5: 1 }), CONTINUE);
+        let g = play(eight({ defense: false }), kill('p4'), save('p5'), check('p1'), END);
+        g = play(g, CONTINUE, votes({ p3: 4, p5: 1 }), CONTINUE); // the doctor is voted out at once (4 of 7 reach the quorum)
         const s = getState(g);
         assert.equal(s.round, 2);
         assert.deepEqual(s.steps, [STEP('mafia'), STEP('doctor', false), STEP('detective', false)]);
         assert.equal(s.step, 'mafia');
-        const done = getState(play(g, kill('p5')));
+        const afterKill = play(g, kill('p5'));
+        assert.equal(getState(afterKill).readyToEnd, true, 'the mafia step was the only one');
+        const done = getState(play(afterKill, END));
         assert.equal(done.phase, 'morning');
         assert.deepEqual(done.announcement, { deaths: [{ id: 'p5', role: 'citizen' }], nobodyDied: false });
     });
 
     it('keeps the mafia step required while any mafia-team member lives, even one of two', () => {
-        const g = toNextNight(play(eight(), kill('p1'), save('p5'), check('p2')));
+        const g = play(eight({ defense: false }), kill('p5'), save('p6'), check('p2'), END, CONTINUE, votes({ p1: 4 }), CONTINUE);
+        assert.deepEqual(getState(g).players.filter((p) => !p.alive).map((p) => p.id), ['p1', 'p5']);
         assert.deepEqual(getState(g).steps[0], STEP('mafia'));
         assert.equal(getState(g).step, 'mafia');
     });
 
     it('with the godfather the mafia step is required while only he is left', () => {
-        // p1 (mafia) dies in night 1; the godfather p2 is alone on the mafia side
-        const g = toNextNight(play(eightGodfather(), kill('p1'), save('p5'), check('p2')));
+        // p1 (mafia) is voted out in day 1; the godfather p2 is alone on the mafia side
+        const g = play(eightGodfather({ defense: false }), kill('p5'), save('p6'), check('p2'), END, CONTINUE, votes({ p1: 4 }), CONTINUE);
         const s = getState(g);
         assert.deepEqual(s.steps[0], STEP('mafia'));
         assert.equal(s.step, 'mafia');
@@ -365,13 +396,13 @@ describe('a step whose role is all dead', () => {
     it('also holds for a doctor that never existed (3 players): DOCTOR_SAVE is WRONG_STEP', () => {
         const g = newGame(3, { roles: ['mafia', 'detective', 'citizen'] });
         assertRefused(play(g, kill('p3')), save('p3'), 'WRONG_STEP');
-        const s = getState(play(g, kill('p3'), check('p1')));
+        const s = getState(play(g, kill('p3'), check('p1'), END));
         assert.equal(s.phase, 'morning');
     });
 });
 
 describe('the detective', () => {
-    const result = (game, target) => getState(play(game, kill('p5'), save('p6'), check(target))).inputs.detective;
+    const result = (game, target) => getState(play(game, kill('p5'), save('p6'), check(target), END)).inputs.detective;
 
     it('reads a mafia as mafia', () => {
         assert.deepEqual(result(eight(), 'p1'), { target: 'p1', isMafia: true });
@@ -409,7 +440,7 @@ describe('invalid input to applyAction', () => {
     });
 
     it('refuses something that is not a game of this engine: INVALID_GAME, and never throws', () => {
-        for (const game of [undefined, null, 5, 'x', [], {}, { version: 1 }, { version: 2, setup: { players: [], rules: {} }, actions: [] }, { version: 1, setup: null, actions: [] }, { version: 1, setup: { players: [], rules: {} }, actions: 'x' }]) {
+        for (const game of [undefined, null, 5, 'x', [], {}, { version: 2 }, { version: 1, setup: { players: [], rules: {} }, actions: [] }, { version: 3, setup: { players: [], rules: {} }, actions: [] }, { version: 2, setup: null, actions: [] }, { version: 2, setup: { players: [], rules: {} }, actions: 'x' }]) {
             assert.deepEqual(applyAction(game, kill('p1')), { ok: false, error: 'INVALID_GAME' });
         }
     });

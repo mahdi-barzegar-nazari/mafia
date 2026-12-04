@@ -7,13 +7,17 @@ import { describe, it } from 'node:test';
 import { ERRORS } from '../../js/game/constants.js';
 import { applyAction, createGame, getState } from '../../js/game/engine.js';
 import { GAME_SAVE_VERSION, deserializeGame, serializeGame } from '../../js/game/persistence.js';
-import { CONTINUE, check, eight, eightGodfather, kill, newGame, play, save, votes } from './helpers/gameKit.mjs';
+import { CONTINUE, END, check, eight, eightGodfather, kill, newGame, play, save, votes } from './helpers/gameKit.mjs';
 
-/** A game in the middle of round 2, with a self-save and a vote behind it. */
+/**
+ * A game in the middle of round 2, with a self-save, a defense and a second vote behind it. Its actions, by index:
+ * 0 kill p5, 1 save p3, 2 check p1, 3 END_NIGHT, 4 CONTINUE, 5 first vote (p6 reaches the quorum of 4), 6 CONTINUE
+ * (the defense), 7 second vote (p6 out), 8 CONTINUE, 9 kill p3, 10 save p7.
+ */
 const midGame = () =>
-    play(eight(), kill('p5'), save('p3'), check('p1'), CONTINUE, votes({ p6: 2, p7: 1 }), CONTINUE, kill('p3'), save('p7'));
+    play(eight(), kill('p5'), save('p3'), check('p1'), END, CONTINUE, votes({ p6: 4, p7: 2 }), CONTINUE, votes({ p6: 4 }), CONTINUE, kill('p3'), save('p7'));
 const endedGame = () =>
-    play(newGame(3, { roles: ['mafia', 'detective', 'citizen'] }), kill('p3'), check('p1'), CONTINUE);
+    play(newGame(3, { roles: ['mafia', 'detective', 'citizen'] }), kill('p3'), check('p1'), END, CONTINUE);
 
 const textOf = (game) => serializeGame(game);
 const edit = (game, change) => {
@@ -37,7 +41,7 @@ describe('serializeGame and deserializeGame: the round trip', () => {
         const data = JSON.parse(serializeGame(midGame()));
         assert.deepEqual(Object.keys(data), ['version', 'setup', 'actions']);
         assert.equal(data.version, GAME_SAVE_VERSION);
-        assert.equal(GAME_SAVE_VERSION, 1);
+        assert.equal(GAME_SAVE_VERSION, 2);
         assert.equal(typeof serializeGame(eight()), 'string');
         assert.equal(serializeGame(midGame()), serializeGame(midGame()), 'the same game always gives the same text');
     });
@@ -46,7 +50,9 @@ describe('serializeGame and deserializeGame: the round trip', () => {
         const restored = deserializeGame(serializeGame(midGame())).game;
         const next = applyAction(restored, { type: 'DETECTIVE_CHECK', target: 'p2' });
         assert.equal(next.ok, true);
-        assert.equal(getState(next.game).phase, 'morning');
+        assert.equal(getState(next.game).phase, 'night', 'the night waits for END_NIGHT');
+        assert.equal(getState(next.game).readyToEnd, true);
+        assert.equal(getState(applyAction(next.game, { type: 'END_NIGHT' }).game).phase, 'morning');
         assert.equal(getState(restored).doctorSelfSaveUsed, true);
     });
 
@@ -75,9 +81,43 @@ describe('serializeGame and deserializeGame: the round trip', () => {
     });
 });
 
+describe('serializeGame and deserializeGame: a game in every phase', () => {
+    const day = () => play(eight(), kill('p5'), save('p5'), check('p1'), END, CONTINUE);
+    const PHASES = {
+        'night (ready to end)': () => play(eight(), kill('p5'), save('p6'), check('p1')),
+        morning: () => play(eight(), kill('p5'), save('p6'), check('p1'), END),
+        day,
+        defense: () => play(day(), votes({ p6: 5, p7: 4 })),
+        revote: () => play(day(), votes({ p6: 5, p7: 4 }), CONTINUE),
+        'dusk (second vote)': () => play(day(), votes({ p6: 5, p7: 4 }), CONTINUE, votes({ p6: 4, p7: 1 })),
+        'dusk (no quorum)': () => play(day(), votes({ p6: 1 })),
+        ended: endedGame
+    };
+    for (const [name, build] of Object.entries(PHASES)) {
+        it(`${name}: the save comes back as the very same game and state`, () => {
+            const game = build();
+            const result = deserializeGame(serializeGame(game));
+            assert.equal(result.ok, true);
+            assert.deepStrictEqual(result.game, game);
+            assert.deepStrictEqual(getState(result.game), getState(game));
+        });
+    }
+
+    it('reaches every phase of the engine', () => {
+        const seen = new Set(Object.values(PHASES).map((build) => getState(build()).phase));
+        assert.deepEqual([...seen].sort(), ['day', 'defense', 'dusk', 'ended', 'morning', 'night', 'revote']);
+    });
+
+    it('keeps the rule defense in the save: off stays off', () => {
+        const off = eight({ defense: false });
+        assert.equal(JSON.parse(serializeGame(off)).setup.rules.defense, false);
+        assert.deepStrictEqual(deserializeGame(serializeGame(off)).game, off);
+    });
+});
+
 describe('serializeGame: not a game', () => {
     it('throws a TypeError, because that is a programming error rather than bad user input', () => {
-        for (const bad of [undefined, null, 5, 'x', [], {}, { version: 1 }, { version: 2, setup: { players: [], rules: {} }, actions: [] }]) {
+        for (const bad of [undefined, null, 5, 'x', [], {}, { version: 2 }, { version: 1, setup: { players: [], rules: {} }, actions: [] }, { version: 3, setup: { players: [], rules: {} }, actions: [] }]) {
             assert.throws(() => serializeGame(bad), TypeError);
         }
     });
@@ -85,12 +125,18 @@ describe('serializeGame: not a game', () => {
 
 describe('deserializeGame: the version', () => {
     it('rejects every version but the current one: UNSUPPORTED_VERSION', () => {
-        for (const version of [0, 2, 99, -1, 1.5, '1', null, true, [1], { v: 1 }]) rejects(edit(eight(), (d) => (d.version = version)), 'UNSUPPORTED_VERSION');
+        for (const version of [0, 1, 3, 99, -1, 1.5, '2', null, true, [2], { v: 2 }]) rejects(edit(eight(), (d) => (d.version = version)), 'UNSUPPORTED_VERSION');
         rejects(edit(eight(), (d) => delete d.version), 'UNSUPPORTED_VERSION');
     });
 
+    it('rejects a save of the first format (version 1: no END_NIGHT, no defense) instead of guessing', () => {
+        rejects(edit(eight(), (d) => (d.version = 1)), 'UNSUPPORTED_VERSION');
+        const old = '{"version":1,"setup":{"players":[{"id":"p1","name":"Ali","role":"citizen"},{"id":"p2","name":"Sara","role":"mafia"},{"id":"p3","name":"Reza","role":"detective"}],"rules":{"doctorSelfSave":"once","godfather":false,"revealRoleOnDeath":true}},"actions":[]}';
+        rejects(old, 'UNSUPPORTED_VERSION');
+    });
+
     it('checks the version before the rest, so a save of a later format is called that even if its shape differs', () => {
-        rejects(JSON.stringify({ version: 2, whatever: [1, 2, 3] }), 'UNSUPPORTED_VERSION');
+        rejects(JSON.stringify({ version: 3, whatever: [1, 2, 3] }), 'UNSUPPORTED_VERSION');
     });
 });
 
@@ -164,6 +210,9 @@ describe('deserializeGame: the shape', () => {
             (d) => (d.setup.rules.doctorSelfSave = 'sometimes'), // invalid value (createGame would default it)
             (d) => (d.setup.rules.extra = 1), // unknown key
             (d) => delete d.setup.rules.revealRoleOnDeath, // not in normal form
+            (d) => delete d.setup.rules.defense, // not in normal form
+            (d) => (d.setup.rules.defense = 'yes'), // invalid value (createGame would default it)
+            (d) => (d.setup.rules.defense = 1),
             (d) => d.setup.players.splice(3), // 3 players with the 8-player roles
             (d) => (d.setup.players.length = 2)
         ];
@@ -197,14 +246,21 @@ describe('deserializeGame: a tampered action is caught by the replay', () => {
     });
 
     it('rejects a dead player as a target (p5 died in night 1)', () => {
-        replayFails((a) => (a[6].target = 'p5'));
+        replayFails((a) => (a[9].target = 'p5'));
+    });
+
+    it('rejects a mafia-team member as the mafia\'s target (the kill of night 1, and the one of night 2)', () => {
+        replayFails((a) => (a[0].target = 'p1'));
+        replayFails((a) => (a[0].target = 'p2'));
+        replayFails((a) => (a[9].target = 'p2'));
     });
 
     it('rejects actions in the wrong order, repeated, or missing', () => {
         replayFails((a) => ([a[0], a[1]] = [a[1], a[0]]));
         replayFails((a) => a.splice(1, 0, a[0]));
         replayFails((a) => a.splice(0, 1)); // the save now comes first
-        replayFails((a) => a.splice(3, 1)); // CONTINUE missing: the vote comes in the morning
+        replayFails((a) => a.splice(3, 1)); // END_NIGHT missing: the night never ends, CONTINUE is wrong in it
+        replayFails((a) => a.splice(6, 1)); // the CONTINUE of the defense missing: the second vote comes too early
         replayFails((a) => a.splice(4, 0, { type: 'CONTINUE' })); // an extra CONTINUE in the day
     });
 
@@ -218,17 +274,27 @@ describe('deserializeGame: a tampered action is caught by the replay', () => {
         const text = edit(midGame(), (d) => (d.setup.rules.doctorSelfSave = 'never'));
         rejects(text, 'REPLAY_FAILED');
         // and the once-only rule: a second self-save in a save that says "once"
-        const twice = edit(midGame(), (d) => (d.actions[7 + 1] = { type: 'DOCTOR_SAVE', target: 'p3' }));
+        const twice = edit(midGame(), (d) => (d.actions[10] = { type: 'DOCTOR_SAVE', target: 'p3' }));
         rejects(twice, 'REPLAY_FAILED');
     });
 
     it('rejects an illegal tally', () => {
-        replayFails((a) => (a[4].tally = { p5: 1 })); // a dead player
-        replayFails((a) => (a[4].tally = { p6: 9 })); // more votes than living players
-        replayFails((a) => (a[4].tally = { p6: -1 }));
-        replayFails((a) => (a[4].tally = [1]));
-        replayFails((a) => (a[4].tally = null));
-        replayFails((a) => delete a[4].tally);
+        replayFails((a) => (a[5].tally = { p5: 1 })); // a dead player
+        replayFails((a) => (a[5].tally = { p6: 7 })); // as many votes as living players: nobody votes for himself
+        replayFails((a) => (a[5].tally = { p6: 9 }));
+        replayFails((a) => (a[5].tally = { p6: -1 }));
+        replayFails((a) => (a[5].tally = [1]));
+        replayFails((a) => (a[5].tally = null));
+        replayFails((a) => delete a[5].tally);
+        replayFails((a) => (a[7].tally = { p7: 1 })); // the second vote: p7 did not reach the quorum, so he is no defender
+        replayFails((a) => (a[7].tally = { p6: 7 }));
+    });
+
+    it('rejects a vote whose tally does not fit the phase it was recorded in', () => {
+        // the second vote recorded where the first vote belongs: the defense would be skipped
+        replayFails((a) => a.splice(6, 1));
+        // a first vote that is not in its normal form (an extra field)
+        replayFails((a) => (a[5].extra = 1));
     });
 
     it('rejects actions that are not objects with a known type', () => {
@@ -238,6 +304,7 @@ describe('deserializeGame: a tampered action is caught by the replay', () => {
     it('rejects an action that is not stored in its normal form (an extra field)', () => {
         replayFails((a) => (a[0].note = 'hello'));
         replayFails((a) => (a[3].extra = true));
+        replayFails((a) => (a[3] = { type: 'END_NIGHT', target: 'p1' }));
     });
 
     it('rejects anything after the game has ended', () => {
@@ -301,7 +368,7 @@ describe('deserializeGame: odd input never throws', () => {
 
     it('reads a save made by createGame directly, and a hand-made equal one', () => {
         const created = createGame({ names: ['Ali', 'Sara', 'Reza'], roles: ['citizen', 'mafia', 'detective'] }).game;
-        const handMade = '{"version":1,"setup":{"players":[{"id":"p1","name":"Ali","role":"citizen"},{"id":"p2","name":"Sara","role":"mafia"},{"id":"p3","name":"Reza","role":"detective"}],"rules":{"doctorSelfSave":"once","godfather":false,"revealRoleOnDeath":true}},"actions":[]}';
+        const handMade = '{"version":2,"setup":{"players":[{"id":"p1","name":"Ali","role":"citizen"},{"id":"p2","name":"Sara","role":"mafia"},{"id":"p3","name":"Reza","role":"detective"}],"rules":{"doctorSelfSave":"once","godfather":false,"revealRoleOnDeath":true,"defense":true}},"actions":[]}';
         assert.deepStrictEqual(deserializeGame(handMade).game, created);
     });
 });

@@ -1,6 +1,6 @@
 /**
  * The screens, read from index.html: the welcome screen, the setup form, the reveal screen and the five game screens
- * (night, morning, day, dusk, ended) with the chrome they share. There are exactly these eight, each control is
+ * (night, morning, day, defense, revote, dusk, ended) with the chrome they share. There are exactly these ten, each control is
  * listed here on purpose, and the page holds no role and no moderator note at all (JS builds them only while they
  * are asked for). A stray control, a leftover of the Spyfall template or the old temporary moderator screen fails
  * here. (How the screens behave is in phase-flow.test.mjs, game-flow.test.mjs and bindings.test.mjs;
@@ -29,16 +29,18 @@ const reveal = byId('screen-reveal');
 const night = byId('screen-night');
 const morning = byId('screen-morning');
 const day = byId('screen-day');
+const defense = byId('screen-defense');
+const revote = byId('screen-revote');
 const dusk = byId('screen-dusk');
 const ended = byId('screen-ended');
 const chrome = byId('game-chrome');
-const GAME_SCREENS = [night, morning, day, dusk, ended];
+const GAME_SCREENS = [night, morning, day, defense, revote, dusk, ended];
 const SCREENS = [welcome, setup, reveal, ...GAME_SCREENS];
 
 describe('the screens', () => {
-    it('there are exactly eight, the phases of the machine, welcome first and visible, the others hidden; no moderator screen is left', () => {
+    it('there are exactly ten, the phases of the machine, welcome first and visible, the others hidden; no moderator screen is left', () => {
         const screens = all.filter((el) => classesOf(el).includes('screen-view'));
-        assert.deepEqual(screens.map((s) => s.attrs.id), ['screen-welcome', 'screen-setup', 'screen-reveal', 'screen-night', 'screen-morning', 'screen-day', 'screen-dusk', 'screen-ended']);
+        assert.deepEqual(screens.map((s) => s.attrs.id), ['screen-welcome', 'screen-setup', 'screen-reveal', 'screen-night', 'screen-morning', 'screen-day', 'screen-defense', 'screen-revote', 'screen-dusk', 'screen-ended']);
         assert.deepEqual([...VALID_PHASES].map((phase) => `screen-${phase}`), screens.map((s) => s.attrs.id));
         assert.equal(classesOf(welcome).includes('hidden'), false);
         for (const screen of [setup, reveal, ...GAME_SCREENS]) assert.equal(classesOf(screen).includes('hidden'), true, screen.attrs.id);
@@ -127,7 +129,7 @@ describe('the welcome screen', () => {
     });
 });
 
-describe('the setup screen: the players, the three rules and the deal button', () => {
+describe('the setup screen: the players, the four rules and the deal button', () => {
     const controls = within(setup).filter((el) => CONTROLS.has(el.tag));
 
     it('has exactly these controls, in this order (the name fields are made by JS, one per player)', () => {
@@ -139,6 +141,8 @@ describe('the setup screen: the players, the three rules and the deal button', (
             'input#setup-godfather',
             'button#btn-info-reveal-death',
             'input#setup-reveal-death',
+            'button#btn-info-defense',
+            'input#setup-defense',
             'button#btn-deal',
             'button#btn-back-welcome-2'
         ]);
@@ -177,15 +181,24 @@ describe('the setup screen: the players, the three rules and the deal button', (
         assert.ok(label, 'a visible label tied to the select');
     });
 
-    it('the godfather switch starts off and the reveal-on-death switch starts on, as the engine defaults say', () => {
+    it('the godfather switch starts off, the reveal-on-death and the defense switches start on, as the engine defaults say', () => {
         assert.equal('checked' in byId('setup-godfather').attrs, DEFAULT_RULES.godfather);
         assert.equal('checked' in byId('setup-reveal-death').attrs, DEFAULT_RULES.revealRoleOnDeath);
+        assert.equal('checked' in byId('setup-defense').attrs, DEFAULT_RULES.defense);
         assert.equal(DEFAULT_RULES.godfather, false);
         assert.equal(DEFAULT_RULES.revealRoleOnDeath, true);
+        assert.equal(DEFAULT_RULES.defense, true);
+    });
+
+    it('the defense switch is named "Defense before elimination" and has its own (i) help text', () => {
+        assert.equal(byId('lbl-defense').attrs['data-i18n'], 'setup.defense.label');
+        assert.equal(byId('btn-info-defense').attrs['data-info'], 'defense');
+        assert.equal(byId('setup-defense').attrs['aria-labelledby'], 'lbl-defense');
+        assert.equal(fa['setup.defense.label'], normalizeText(innerText(byId('lbl-defense'))));
     });
 
     it('every switch has a name (a label it is tied to) and the godfather one points at its hint', () => {
-        for (const id of ['setup-godfather', 'setup-reveal-death']) {
+        for (const id of ['setup-godfather', 'setup-reveal-death', 'setup-defense']) {
             const box = byId(id);
             assert.equal(box.attrs.type, 'checkbox');
             assert.ok(byId(box.attrs['aria-labelledby']), `${id} has no name`);
@@ -252,17 +265,40 @@ describe('the game screens', () => {
     });
 
     it('has these controls, in this order', () => {
-        assert.deepEqual(controlIds(night), ['btn-night-confirm']);
+        assert.deepEqual(controlIds(night), ['btn-night-confirm', 'btn-night-end']);
         assert.deepEqual(controlIds(morning), ['btn-morning-continue', 'btn-morning-notes']);
         assert.deepEqual(controlIds(day), ['btn-vote-close']);
+        assert.deepEqual(controlIds(defense), ['btn-defense-continue']);
+        assert.deepEqual(controlIds(revote), ['btn-revote-close']);
         assert.deepEqual(controlIds(dusk), ['btn-dusk-continue']);
         assert.deepEqual(controlIds(ended), ['btn-ended-new-game']);
     });
 
     it('the night confirm button starts disabled; the lists the code fills are empty (no target, no vote, no step in the page)', () => {
         assert.ok('disabled' in byId('btn-night-confirm').attrs);
-        for (const id of ['night-steps', 'night-targets', 'vote-list', 'morning-notes-list']) assert.equal(within(byId(id)).length, 0, id);
+        for (const id of ['night-steps', 'night-targets', 'vote-list', 'revote-list', 'defense-list', 'morning-notes-list']) assert.equal(within(byId(id)).length, 0, id);
         assert.equal(byId('night-steps').tag, 'ol');
+        assert.equal(byId('defense-list').tag, 'ol', 'the defenders speak in an order');
+    });
+
+    it('the night has a hidden "end the night" panel and a hidden moderator-only box for the detective\'s answer, both empty of any name', () => {
+        assert.ok(classesOf(byId('night-ready')).includes('hidden'));
+        assert.equal(byId('btn-night-end').attrs['data-i18n'], 'night.end');
+        assert.equal(byId('btn-night-end').attrs.type, 'button');
+        const box = byId('night-detective');
+        assert.ok(classesOf(box).includes('hidden'));
+        assert.equal(box.attrs.role, 'region');
+        assert.equal(box.attrs['aria-labelledby'], 'night-detective-title');
+        assert.equal(byId('night-detective-title').attrs['data-i18n'], 'night.detective.title');
+        assert.equal(normalizeText(innerText(byId('night-detective-answer'))), '', 'the answer is written by JS only while there is one');
+        assert.equal(closest(byId('night-detective'), (el) => el.attrs.id === 'screen-night') !== null, true, 'it lives on the night screen, which is hidden after the night');
+    });
+
+    it('the defense screen holds a hint, the empty list of the defenders and the button that goes to the second vote', () => {
+        assert.equal(byId('defense-list').attrs['data-i18n-attr'], 'aria-label:defense.list.aria');
+        assert.equal(byId('btn-defense-continue').attrs['data-i18n'], 'defense.continue');
+        assert.equal(byId('btn-revote-close').attrs['data-i18n'], 'day.close');
+        assert.equal(byId('revote-list').attrs['data-i18n-attr'], 'aria-label:day.list.aria');
     });
 
     it('the moderator notes are a closed region: hidden, labelled by their button, which says it controls them', () => {
@@ -278,7 +314,7 @@ describe('the game screens', () => {
     });
 
     it('the texts that name a player or say what happened are written by JS: the page holds none of them', () => {
-        for (const id of ['morning-announcement', 'dusk-result', 'ended-winner', 'night-instruction', 'night-doctor-note', 'day-counter', 'btn-night-confirm']) {
+        for (const id of ['morning-announcement', 'dusk-result', 'ended-winner', 'night-instruction', 'night-doctor-note', 'night-detective-answer', 'day-quorum', 'revote-quorum', 'btn-night-confirm']) {
             assert.equal(normalizeText(innerText(byId(id))), '', id);
         }
     });
@@ -290,7 +326,7 @@ describe('the game screens', () => {
         assert.ok(classesOf(live).includes('sr-only'));
         assert.equal(normalizeText(innerText(live)), '');
         assert.equal(closest(live, (el) => classesOf(el).includes('screen-view')), null);
-        assert.equal(all.filter((el) => el.attrs['aria-live'] === 'polite' && el.attrs.id !== 'toast-container').map((el) => el.attrs.id).sort().join(), 'day-counter,game-live,reveal-live');
+        assert.equal(all.filter((el) => el.attrs['aria-live'] === 'polite' && el.attrs.id !== 'toast-container').map((el) => el.attrs.id).sort().join(), 'game-live,reveal-live');
     });
 
     it('the vote list and the target list carry an accessible name from the catalog', () => {
@@ -383,7 +419,7 @@ describe('the page as a whole', () => {
 
     it('the catalogs hold the texts of these screens and the shell, and no key of the old moderator screen', () => {
         const prefixes = new Set(Object.keys(fa).map((key) => key.split('.')[0]));
-        assert.deepEqual([...prefixes].sort(), ['a11y', 'confirm', 'day', 'dusk', 'ended', 'game', 'header', 'info', 'install', 'meta', 'modal', 'morning', 'names', 'night', 'reveal', 'role', 'setup', 'theme', 'time', 'toast', 'welcome']);
+        assert.deepEqual([...prefixes].sort(), ['a11y', 'confirm', 'day', 'defense', 'dusk', 'ended', 'game', 'header', 'info', 'install', 'meta', 'modal', 'morning', 'names', 'night', 'reveal', 'revote', 'role', 'setup', 'theme', 'time', 'toast', 'vote', 'welcome']);
         assert.deepEqual(Object.keys(en).map((key) => key.split('.')[0]).filter((p) => !prefixes.has(p)), []);
     });
 });

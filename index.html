@@ -114,6 +114,13 @@
             </div>
             <label class="switch"><input type="checkbox" id="setup-reveal-death" aria-labelledby="lbl-reveal-death" checked><span class="slider"></span></label>
         </div>
+        <div class="toggle-item">
+            <div class="toggle-label-wrap">
+                <span id="lbl-defense" data-i18n="setup.defense.label">دفاع پیش از حذف</span>
+                <button type="button" id="btn-info-defense" class="info-btn" data-info="defense" aria-label="راهنمای این گزینه" aria-labelledby="lbl-defense btn-info-defense" aria-haspopup="dialog" data-i18n-attr="aria-label:a11y.infoButton">ℹ️</button>
+            </div>
+            <label class="switch"><input type="checkbox" id="setup-defense" aria-labelledby="lbl-defense" checked><span class="slider"></span></label>
+        </div>
         <button type="button" id="btn-deal" class="btn btn-primary" data-i18n="setup.deal">پخش نقش‌ها 🎭</button>
         <button type="button" id="btn-back-welcome-2" class="btn btn-ghost" data-i18n="setup.back">بازگشت</button>
     </section>
@@ -140,12 +147,21 @@
     <section id="screen-night" class="screen-view hidden">
         <h2 id="title-night" class="game-title"></h2>
         <ol id="night-steps" class="night-steps"></ol>
+        <div id="night-detective" class="detective-box hidden" role="region" aria-labelledby="night-detective-title">
+            <p id="night-detective-title" class="detective-title" data-i18n="night.detective.title">فقط برای راوی</p>
+            <p id="night-detective-answer" class="detective-answer"></p>
+            <p class="field-hint" data-i18n="night.detective.hint">حالا با شست بالا یا شست پایین به کارآگاه نشان دهید، همان‌طور که سر میز قرار گذاشته‌اید.</p>
+        </div>
         <div id="night-current" class="night-current hidden">
             <p id="night-instruction" class="night-instruction"></p>
             <p id="night-doctor-note" class="field-hint hidden"></p>
             <p class="field-hint" data-i18n="night.do.hint">یک نام را انتخاب کنید و تأیید بزنید. تا تأیید نکنید چیزی ثبت نمی‌شود.</p>
             <ul id="night-targets" class="target-list" aria-label="انتخاب هدف" data-i18n-attr="aria-label:night.targets.aria"></ul>
             <button type="button" id="btn-night-confirm" class="btn btn-primary night-confirm" disabled></button>
+        </div>
+        <div id="night-ready" class="night-current hidden">
+            <p class="night-instruction" data-i18n="night.end.instruction">همه‌ی نقش‌ها کارشان را انجام دادند. وقتی میز آماده‌ی بیدار شدن است، دکمه را بزنید.</p>
+            <button type="button" id="btn-night-end" class="btn btn-primary night-confirm" data-i18n="night.end">پایان شب</button>
         </div>
     </section>
 
@@ -161,11 +177,27 @@
 
     <section id="screen-day" class="screen-view hidden">
         <h2 id="title-day" class="game-title"></h2>
-        <p data-i18n="day.hint">بگذارید میز صحبت کند، بعد دست‌های بالا رفته را بشمارید و رأی هر نفر را وارد کنید.</p>
-        <p id="day-counter" class="vote-counter" role="status" aria-live="polite"></p>
+        <p data-i18n="day.hint">بگذارید میز صحبت کند، بعد دست‌های بالا رفته را بشمارید و رأی هر نفر را وارد کنید. هر کس می‌تواند به چند نفر رأی بدهد.</p>
+        <p id="day-quorum" class="vote-counter"></p>
         <ul id="vote-list" class="vote-list" aria-label="رأی هر بازیکن" data-i18n-attr="aria-label:day.list.aria"></ul>
-        <p class="field-hint" data-i18n="day.zeroHint">اگر هیچ رأیی ثبت نشود، کسی حذف نمی‌شود.</p>
+        <p class="field-hint" data-i18n="day.zeroHint">اگر کسی به حد نصاب نرسد، کسی حذف نمی‌شود.</p>
         <button type="button" id="btn-vote-close" class="btn btn-primary" data-i18n="day.close">بستن رأی‌گیری</button>
+    </section>
+
+    <section id="screen-defense" class="screen-view hidden">
+        <h2 id="title-defense" class="game-title"></h2>
+        <p data-i18n="defense.hint">هر یک از بازیکنان زیر به‌ترتیب از خودش دفاع می‌کند. وقتی دفاع‌ها تمام شد، به رأی‌گیری دوم بروید.</p>
+        <ol id="defense-list" class="defense-list" aria-label="بازیکنانی که از خود دفاع می‌کنند" data-i18n-attr="aria-label:defense.list.aria"></ol>
+        <button type="button" id="btn-defense-continue" class="btn btn-primary" data-i18n="defense.continue">رفتن به رأی‌گیری دوم</button>
+    </section>
+
+    <section id="screen-revote" class="screen-view hidden">
+        <h2 id="title-revote" class="game-title"></h2>
+        <p data-i18n="revote.hint">رأی‌گیری دوم: فقط به بازیکنانی که از خودشان دفاع کردند می‌شود رأی داد. دست‌های بالا رفته را دوباره بشمارید.</p>
+        <p id="revote-quorum" class="vote-counter"></p>
+        <ul id="revote-list" class="vote-list" aria-label="رأی هر بازیکن" data-i18n-attr="aria-label:day.list.aria"></ul>
+        <p class="field-hint" data-i18n="revote.rule">بیشترین رأی فقط وقتی برنده است که به حد نصاب برسد و کس دیگری هم‌رأی او نباشد. در غیر این صورت کسی حذف نمی‌شود.</p>
+        <button type="button" id="btn-revote-close" class="btn btn-primary" data-i18n="day.close">بستن رأی‌گیری</button>
     </section>
 
     <section id="screen-dusk" class="screen-view hidden">

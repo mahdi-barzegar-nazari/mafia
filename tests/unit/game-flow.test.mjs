@@ -507,6 +507,7 @@ describe('the players panel on the first night', () => {
         byId('setup-godfather').checked = true;
         byId('setup-doctor-save').value = 'never';
         byId('setup-reveal-death').checked = false;
+        byId('setup-defense').checked = false;
         dispatch({ type: 'DEAL_GAME' });
         for (let i = 0; i < 8; i++) {
             peek();
@@ -515,8 +516,10 @@ describe('the players panel on the first night', () => {
         assert.deepEqual(byId('rules-list').children.map((li) => li.textContent), [
             fa['game.rule.selfSave.never'],
             fa['game.rule.godfather.on'],
-            fa['game.rule.revealRole.off']
+            fa['game.rule.revealRole.off'],
+            fa['game.rule.defense.off']
         ]);
+        assert.equal(gameState.game.setup.rules.defense, false, 'the switch is saved in the engine rules');
     });
 
     it('"new game" asks first, and on "yes" the game, its save and the form are gone and the welcome screen is back', () => {

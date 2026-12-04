@@ -72,7 +72,7 @@ describe('persist (the save behind commitState)', () => {
 describe('setPhase', () => {
     it('accepts every phase of the app, the screens of a game included', () => {
         setRenderer(() => log.push('render'));
-        for (const phase of ['welcome', 'setup', 'reveal', 'night', 'morning', 'day', 'dusk', 'ended']) {
+        for (const phase of ['welcome', 'setup', 'reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']) {
             setPhase(phase);
             assert.equal(gameState.phase, phase);
         }

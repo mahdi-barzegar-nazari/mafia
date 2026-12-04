@@ -134,7 +134,7 @@ describe('an unknown phase changes nothing', () => {
     it('the screens of a game (reveal, night, morning, day, dusk, ended) cannot be entered through NAVIGATE while there is no game', () => {
         go('setup');
         const before = renders;
-        for (const phase of ['reveal', 'night', 'morning', 'day', 'dusk', 'ended']) {
+        for (const phase of ['reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']) {
             go(phase);
             assert.equal(gameState.phase, 'setup', phase);
         }

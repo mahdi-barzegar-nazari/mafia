@@ -5,21 +5,24 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyAction, getState, undo } from '../../js/game/engine.js';
-import { CONTINUE, assertRefused, check, deepFreeze, eight, eightGodfather, kill, play, save, votes } from './helpers/gameKit.mjs';
+import { CONTINUE, END, assertRefused, check, deepFreeze, eight, eightGodfather, kill, play, save, votes } from './helpers/gameKit.mjs';
 
-/** Eight players, 15 actions, three rounds, ends with a mafia win decided at night, then CONTINUE. */
+/**
+ * Eight players, 22 actions, three rounds, every phase: ends with a mafia win decided at night, then CONTINUE.
+ * Round 1: the first vote sends p6 to the defense and the second vote eliminates him. Round 2: two defenders, a tie.
+ */
 const SCRIPT_MAFIA_WIN = [
-    kill('p5'), save('p3'), check('p1'), CONTINUE, votes({ p6: 2, p7: 1 }), CONTINUE, // round 1: the doctor saves himself (once)
-    kill('p3'), save('p7'), check('p2'), CONTINUE, votes({ p7: 1, p8: 1 }), CONTINUE, // round 2: the doctor dies, the vote ties
-    kill('p4'), check('p1'), CONTINUE // round 3: the night kill makes it 2 against 2
+    kill('p5'), save('p3'), check('p1'), END, CONTINUE, votes({ p6: 4, p7: 2 }), CONTINUE, votes({ p6: 4 }), CONTINUE, // round 1: the doctor saves himself (once); p5 dies; p6 is voted out
+    kill('p3'), save('p7'), check('p2'), END, CONTINUE, votes({ p7: 3, p8: 3 }), CONTINUE, votes({ p7: 4, p8: 4 }), CONTINUE, // round 2: the doctor dies; the second vote ties
+    kill('p4'), check('p1'), END, CONTINUE // round 3: the night kill makes it 2 against 2
 ];
 const startMafiaWin = () => eight();
 
-/** Eight players with the godfather, no reveal, doctor 'always': 3 rounds, ends with a town win after a vote. */
+/** Eight players with the godfather, no reveal, doctor 'always': 3 rounds, ends with a town win after a second vote. */
 const SCRIPT_TOWN_WIN = [
-    kill('p3'), save('p3'), check('p2'), CONTINUE, votes({ p1: 3, p6: 1 }), CONTINUE, // nobody dies at night; the plain mafia is voted out
-    kill('p6'), save('p5'), check('p2'), CONTINUE, votes({ p5: 1, p7: 1, p8: 1 }), CONTINUE, // p6 dies; a three-way tie
-    kill('p5'), save('p5'), check('p7'), CONTINUE, votes({ p2: 2, p7: 1 }), CONTINUE // saved again; the godfather is voted out
+    kill('p3'), save('p3'), check('p2'), END, CONTINUE, votes({ p1: 4, p6: 1 }), CONTINUE, votes({ p1: 5 }), CONTINUE, // nobody dies at night; the plain mafia is voted out after a defense
+    kill('p6'), save('p5'), check('p2'), END, CONTINUE, votes({ p5: 1, p7: 1, p8: 1 }), CONTINUE, // p6 dies; nobody reaches the quorum
+    kill('p5'), save('p5'), check('p7'), END, CONTINUE, votes({ p2: 3, p7: 1 }), CONTINUE, votes({ p2: 4 }), CONTINUE // saved again; the godfather is voted out
 ];
 const startTownWin = () => eightGodfather({ doctorSelfSave: 'always', revealRoleOnDeath: false });
 
@@ -44,7 +47,7 @@ describe('the scripted games are what they say', () => {
             assert.equal(s.winner, winner);
             assert.equal(s.round, 3);
             const phases = new Set(games.map((g) => getState(g).phase));
-            assert.deepEqual([...phases].sort(), ['day', 'dusk', 'ended', 'morning', 'night'], 'every phase is visited');
+            assert.deepEqual([...phases].sort(), ['day', 'defense', 'dusk', 'ended', 'morning', 'night', 'revote'], 'every phase is visited');
         });
     }
 });
@@ -78,7 +81,7 @@ describe('undo after every action', () => {
 
         it(`${name}: replaying what was undone gives the same game back`, () => {
             const games = along(start, script);
-            for (const k of [1, 4, 7, 10, script.length - 1]) {
+            for (const k of [1, 4, 7, 10, 13, script.length - 1]) {
                 const back = undo(games[k]).game;
                 assert.deepStrictEqual(play(back, script[k - 1]), games[k]);
             }
@@ -109,7 +112,38 @@ describe('undo after every action', () => {
             phases.add(getState(games[k]).phase);
             assert.equal(undo(games[k]).ok, true);
         }
-        assert.deepEqual([...phases].sort(), ['day', 'dusk', 'ended', 'morning', 'night']);
+        assert.deepEqual([...phases].sort(), ['day', 'defense', 'dusk', 'ended', 'morning', 'night', 'revote']);
+    });
+
+    it('takes END_NIGHT back to the ready-to-end night, with nobody dead and no announcement', () => {
+        const ready = play(eight(), kill('p5'), save('p6'), check('p1'));
+        const morning = play(ready, END);
+        assert.equal(getState(morning).phase, 'morning');
+        assert.deepStrictEqual(undo(morning).game, ready);
+        const s = getState(undo(morning).game);
+        assert.equal(s.phase, 'night');
+        assert.equal(s.readyToEnd, true);
+        assert.equal(s.step, null);
+        assert.equal(s.announcement, null);
+        assert.ok(s.players.every((p) => p.alive));
+        // and the night can be played differently from there: take the detective's check back too
+        const again = play(undo(undo(morning).game).game, check('p3'), END);
+        assert.deepEqual(getState(again).inputs.detective, { target: 'p3', isMafia: false });
+    });
+
+    it('takes back from every new phase, one step at a time: second vote, defense, open day', () => {
+        const day = play(eight(), kill('p5'), save('p5'), check('p1'), END, CONTINUE);
+        const defense = play(day, votes({ p6: 4, p7: 5 }));
+        const revote = play(defense, CONTINUE);
+        const dusk = play(revote, votes({ p7: 4 }));
+        assert.deepStrictEqual(undo(dusk).game, revote);
+        assert.deepStrictEqual(undo(revote).game, defense);
+        assert.deepStrictEqual(undo(defense).game, day);
+        assert.equal(getState(undo(dusk).game).phase, 'revote');
+        assert.equal(getState(undo(revote).game).phase, 'defense');
+        assert.equal(getState(undo(defense).game).phase, 'day');
+        assert.deepEqual(getState(undo(defense).game).vote.defenders, []);
+        assert.equal(getState(undo(defense).game).vote.first, null);
     });
 
     it('lets the game continue differently after an undo (the old branch is gone)', () => {
@@ -121,7 +155,7 @@ describe('undo after every action', () => {
     });
 
     it('refuses something that is not a game: INVALID_GAME', () => {
-        for (const game of [undefined, null, 5, 'x', [], {}, { version: 1 }, { version: 2, setup: { players: [], rules: {} }, actions: [] }]) {
+        for (const game of [undefined, null, 5, 'x', [], {}, { version: 2 }, { version: 1, setup: { players: [], rules: {} }, actions: [] }, { version: 3, setup: { players: [], rules: {} }, actions: [] }]) {
             assert.deepEqual(undo(game), { ok: false, error: 'INVALID_GAME' });
         }
     });

@@ -33,9 +33,11 @@ describe('createGame: the shape of a new game', () => {
 
     it('stores the rules after normalizeRules: defaults filled in, unknown keys dropped', () => {
         const a = createGame({ names: namesFor(6), random: seeded(1) }).game;
-        assert.deepEqual(a.setup.rules, { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true });
+        assert.deepEqual(a.setup.rules, { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true });
         const b = createGame({ names: namesFor(6), rules: { godfather: true, doctorSelfSave: 'sometimes', foo: 1 }, random: seeded(1) }).game;
-        assert.deepEqual(b.setup.rules, { doctorSelfSave: 'once', godfather: true, revealRoleOnDeath: true });
+        assert.deepEqual(b.setup.rules, { doctorSelfSave: 'once', godfather: true, revealRoleOnDeath: true, defense: true });
+        const c = createGame({ names: namesFor(6), rules: { defense: false }, random: seeded(1) }).game;
+        assert.equal(c.setup.rules.defense, false);
     });
 });
 

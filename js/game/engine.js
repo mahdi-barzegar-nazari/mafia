@@ -10,10 +10,13 @@
 import { RULES } from '../core/config.js';
 import { NIGHT_STEPS, ROLES } from '../data/roles.js';
 import { normalizeWord } from '../utils/text.js';
-import { ACTION_TYPES, ERRORS, GAME_SAVE_VERSION, PHASES, WINNERS } from './constants.js';
+import { ACTION_TYPES, ERRORS, GAME_SAVE_VERSION, PHASES, VOTE_OUTCOMES, WINNERS } from './constants.js';
 import { clone, isPlainObject } from './json.js';
 import { NAME_LIMITS, normalizeRules } from './rules.js';
 import { isMafiaTeam, matchesCounts, roleCounts, roleList, shuffleWith } from './roles.js';
+import { decideFirstVote, decideSecondVote, quorumFor, readTally } from './vote.js';
+
+export { quorumFor };
 
 const fail = (error) => ({ ok: false, error });
 
@@ -119,9 +122,14 @@ export function createGame(input) {
 // The state machine
 // ---------------------------------------------------------------------------------------------------
 
+/**
+ * Move `state.step` to the next required step that is not done yet. When there is none the night is READY TO END:
+ * the phase is still `night`, `step` is null and `readyToEnd` is true, and only END_NIGHT resolves it.
+ */
 function nextStep(state) {
     const next = state.steps.find((entry) => entry.required && !entry.done);
-    return next ? next.step : null;
+    state.step = next ? next.step : null;
+    state.readyToEnd = state.phase === PHASES.NIGHT && state.step === null;
 }
 
 /** Enter the night of `round`: no input yet, and a step is required only if someone of its role lives. */
@@ -136,7 +144,7 @@ function beginNight(state, round) {
         const alive = state.players.some((p) => p.alive && def.roles.includes(p.role));
         return { step: def.step, alive, required: alive, skippable: !alive, done: false };
     });
-    state.step = nextStep(state);
+    nextStep(state);
 }
 
 function initialState(setup) {
@@ -147,6 +155,7 @@ function initialState(setup) {
         rules: clone(setup.rules),
         mafiaTeamIds: setup.players.filter((p) => isMafiaTeam(p.role)).map((p) => p.id),
         step: null,
+        readyToEnd: false,
         steps: [],
         inputs: { mafia: null, doctor: null, detective: null },
         announcement: null,
@@ -171,7 +180,7 @@ function kill(state, id) {
     state.players.find((p) => p.id === id).alive = false;
 }
 
-/** The last required step was recorded: the target dies unless the doctor saved that player. */
+/** END_NIGHT: the target of the mafia dies unless the doctor saved that player. Then the morning. */
 function resolveNight(state) {
     const target = state.inputs.mafia.target;
     const saved = state.inputs.doctor !== null && state.inputs.doctor.target === target;
@@ -181,6 +190,7 @@ function resolveNight(state) {
     state.announcement = announce(state, deaths);
     state.winner = winnerOf(state.players);
     state.step = null;
+    state.readyToEnd = false;
     state.phase = PHASES.MORNING;
 }
 
@@ -192,6 +202,8 @@ function nightAction(state, raw) {
     const target = state.players.find((p) => p.id === raw.target);
     if (!target) return fail(ERRORS.UNKNOWN_PLAYER);
     if (!target.alive) return fail(ERRORS.TARGET_DEAD);
+    // The mafia team never kills one of its own: no mafia, no godfather.
+    if (def.step === 'mafia' && isMafiaTeam(target.role)) return fail(ERRORS.TARGET_IS_MAFIA);
 
     const record = { target: target.id };
     if (def.step === 'doctor' || def.step === 'detective') {
@@ -210,42 +222,69 @@ function nightAction(state, raw) {
 
     state.inputs[def.step] = record;
     state.steps.find((entry) => entry.step === def.step).done = true;
-    state.step = nextStep(state);
-    if (state.step === null) resolveNight(state);
+    nextStep(state); // the last required step leaves the night ready to end; END_NIGHT resolves it
     return { ok: true, action: { type: raw.type, target: target.id } };
 }
 
-/** The tally with only living players, in player order, or null when it is not legal. */
-function readTally(state, input) {
-    if (!isPlainObject(input)) return null;
-    const aliveIds = state.players.filter((p) => p.alive).map((p) => p.id);
-    if (!Object.keys(input).every((key) => aliveIds.includes(key))) return null;
-    const tally = {};
-    let total = 0;
-    for (const id of aliveIds) {
-        if (!Object.hasOwn(input, id)) continue;
-        const count = input[id];
-        if (!Number.isInteger(count) || count < 0) return null;
-        tally[id] = count === 0 ? 0 : count;
-        total += count;
-    }
-    return total <= aliveIds.length ? tally : null;
+function endNight(state) {
+    if (state.phase !== PHASES.NIGHT) return fail(ERRORS.WRONG_PHASE);
+    if (!state.readyToEnd) return fail(ERRORS.NIGHT_NOT_READY);
+    resolveNight(state);
+    return { ok: true, action: { type: ACTION_TYPES.END_NIGHT } };
 }
 
-function castVotes(state, raw) {
-    if (state.phase !== PHASES.DAY) return fail(ERRORS.WRONG_PHASE);
-    const tally = readTally(state, raw.tally);
-    if (tally === null) return fail(ERRORS.INVALID_TALLY);
+/** The vote of a new day: its quorum is fixed now, from the number of living players, and holds for the whole day. */
+function openVote(state) {
+    const alive = state.players.filter((p) => p.alive).length;
+    return { quorum: quorumFor(alive), first: null, defenders: [], second: null, outcome: null, eliminated: null };
+}
 
-    const top = Math.max(0, ...Object.values(tally));
-    const leaders = top > 0 ? Object.keys(tally).filter((id) => tally[id] === top) : [];
-    const eliminated = leaders.length === 1 ? leaders[0] : null;
-
-    state.vote = { tally, eliminated, tie: leaders.length > 1 };
+/** The day's voting is over: at most ONE player leaves (or nobody), the dusk announces it and the win rule is checked. */
+function finishVote(state, outcome, eliminated) {
+    const { vote } = state;
+    vote.outcome = outcome;
+    vote.eliminated = eliminated;
     if (eliminated !== null) kill(state, eliminated);
-    state.announcement = announce(state, eliminated === null ? [] : [eliminated]);
+    const base = announce(state, eliminated === null ? [] : [eliminated]);
+    state.announcement = {
+        ...base,
+        outcome,
+        quorum: vote.quorum,
+        firstTally: { ...vote.first },
+        defenders: [...vote.defenders],
+        secondTally: vote.second === null ? null : { ...vote.second },
+        eliminated: eliminated === null ? null : { ...base.deaths[0] }
+    };
     state.winner = winnerOf(state.players);
     state.phase = PHASES.DUSK;
+}
+
+/** CAST_VOTES in `day` (the first vote) or in `revote` (the second, only the defenders can be voted for). */
+function castVotes(state, raw) {
+    const first = state.phase === PHASES.DAY;
+    if (!first && state.phase !== PHASES.REVOTE) return fail(ERRORS.WRONG_PHASE);
+    const { vote } = state;
+    const aliveIds = state.players.filter((p) => p.alive).map((p) => p.id);
+    const candidateIds = first ? aliveIds : aliveIds.filter((id) => vote.defenders.includes(id));
+    const tally = readTally(raw.tally, candidateIds, aliveIds.length - 1);
+    if (tally === null) return fail(ERRORS.INVALID_TALLY);
+
+    if (first) {
+        vote.first = tally;
+        const decision = decideFirstVote(tally, aliveIds, vote.quorum, state.rules.defense);
+        if (decision.kind === 'defense') {
+            vote.defenders = decision.defenders;
+            state.phase = PHASES.DEFENSE;
+        } else if (decision.kind === 'eliminate') {
+            finishVote(state, VOTE_OUTCOMES.ELIMINATED, decision.eliminated);
+        } else {
+            finishVote(state, decision.outcome, null);
+        }
+    } else {
+        vote.second = tally;
+        const decision = decideSecondVote(tally, vote.defenders, vote.quorum);
+        finishVote(state, decision.outcome, decision.eliminated);
+    }
     return { ok: true, action: { type: ACTION_TYPES.CAST_VOTES, tally: clone(tally) } };
 }
 
@@ -256,7 +295,11 @@ function continueGame(state) {
         } else {
             state.phase = PHASES.DAY;
             state.announcement = null;
+            state.vote = openVote(state);
         }
+    } else if (state.phase === PHASES.DEFENSE) {
+        // The defense speeches happen at the table, outside the app: the moderator just goes on to the second vote.
+        state.phase = PHASES.REVOTE;
     } else if (state.phase === PHASES.DUSK) {
         if (state.winner !== null) state.phase = PHASES.ENDED;
         else beginNight(state, state.round + 1);
@@ -280,6 +323,8 @@ function reduce(state, raw) {
     switch (raw.type) {
         case ACTION_TYPES.CAST_VOTES:
             return castVotes(state, raw);
+        case ACTION_TYPES.END_NIGHT:
+            return endNight(state);
         case ACTION_TYPES.CONTINUE:
             return continueGame(state);
         default:
@@ -331,12 +376,15 @@ export function replayGame(game) {
 
 /**
  * The state of a game, derived by replay (pure). A fresh object on every call, or null when `game` is not a
- * game this engine can replay. Fields: phase, round, players [{ id, name, role, alive }], rules, mafiaTeamIds,
- * step (the night step to play now, else null), steps [{ step, alive, required, skippable, done }] and inputs
- * ({ mafia, doctor, detective }, each null or { target } with isMafia for the detective) of the night of
- * `round`, announcement ({ deaths: [{ id, role? }], nobodyDied } in morning, dusk and ended), savedByDoctor
- * (moderator only), vote ({ tally, eliminated, tie } in dusk, and in ended after a vote), winner ('mafia',
- * 'town' or null) and doctorSelfSaveUsed.
+ * game this engine can replay. Fields: phase ('night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended'),
+ * round, players [{ id, name, role, alive }], rules, mafiaTeamIds, step (the night step to play now, else null),
+ * readyToEnd (night only: every required step is recorded, only END_NIGHT is left), steps [{ step, alive,
+ * required, skippable, done }], inputs ({ mafia, doctor, detective }, each null or { target }; the detective's has
+ * `isMafia` too and is readable as soon as it is recorded) of the night of `round`, announcement (in morning and
+ * dusk, and in ended: { deaths: [{ id, role? }], nobodyDied }, in the dusk also outcome, quorum, firstTally,
+ * defenders, secondTally and eliminated), savedByDoctor (moderator only), vote (null at night and in the morning,
+ * else { quorum, first, defenders, second, outcome, eliminated } of the day), winner ('mafia', 'town' or null)
+ * and doctorSelfSaveUsed.
  */
 export function getState(game) {
     try {

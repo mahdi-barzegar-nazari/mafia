@@ -1,5 +1,6 @@
 /**
- * Takes the pictures of the screens of steps 3A and 3B that are kept in tests/e2e/screenshots/ (not shipped: the build
+ * Takes the pictures of the screens of steps 3A and 3B (and of the rules fix: the night ready to end with the
+ * detective's answer, the defense, the second vote, the outcomes of the dusk) that are kept in tests/e2e/screenshots/ (not shipped: the build
  * copies only index.html, manifest.json, sw.js, css, js and assets). Run it by hand after a change to the look:
  *
  *   node tests/e2e/take-screenshots.mjs
@@ -14,7 +15,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHONE, startApp } from './helpers/app.mjs';
-import { castVotes, deal, fillNames, fromDusk, goSetup, handOff, idsWithRole, lookAtCard, makeNames, pick, playNight, savedPlayers, setCount, setGodfather, toDay } from './helpers/game.mjs';
+import { castVotes, deal, endNight, fillNames, fromDusk, goSetup, handOff, idsWithRole, lookAtCard, makeNames, pick, playNight, playNightSteps, savedPlayers, setCount, setGodfather, toDay, toSecondVote, voteOut } from './helpers/game.mjs';
 
 const OUT = fileURLToPath(new URL('./screenshots/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -78,6 +79,10 @@ try {
         await page.waitForSelector('#info-modal:not(.hidden)');
         await shot('setup-help-dialog');
         await page.click('#btn-info-modal-close');
+        await page.click('#btn-info-defense');
+        await page.waitForSelector('#info-modal:not(.hidden)');
+        await shot('setup-help-dialog-defense');
+        await page.click('#btn-info-modal-close');
 
         // The reveal: the gate, then the card of the first member of the mafia (the godfather's, when there is one).
         await fillNames(page, makeNames(8, lang).map((name, i) => (i === 0 ? (lang === 'fa' ? 'علی' : 'Ali') : name)));
@@ -124,19 +129,29 @@ try {
         await page.evaluate(() => window.scrollTo(0, 0));
         await pick(page, doctor); // the same name again takes the pick back
 
-        // The mafia take the doctor; the doctor saves a citizen; the detective checks a mafia member: the morning.
-        await playNight(page, { mafia: doctor, doctor: citizens[0], detective: firstMafia });
+        // The mafia take the doctor; the doctor saves a citizen; the detective checks a mafia member: the night is now ready
+        // to end, with the detective's answer for the moderator on screen; then the morning.
+        await playNightSteps(page, { mafia: doctor, doctor: citizens[0], detective: firstMafia });
+        await shot('night-ready-detective-answer', { fullPage: true });
+        await endNight(page);
         await shot('morning');
         await page.click('#btn-morning-notes');
         await shot('morning-moderator-notes');
         await toDay(page);
 
-        // The vote: one mafia member gets three votes, a citizen one; then the dusk.
-        const day = '#vote-list li[data-id="' + firstMafia + '"] .stepper-plus';
-        for (let i = 0; i < 3; i++) await page.click(day);
-        await page.click('#vote-list li[data-id="' + citizens[1] + '"] .stepper-plus');
+        // The first vote: one mafia member reaches the quorum (4 of 7 alive), a citizen has one vote; then the defense, the
+        // second vote and the dusk.
+        const plus = (id) => '#vote-list li[data-id="' + id + '"] .stepper-plus';
+        for (let i = 0; i < 4; i++) await page.click(plus(firstMafia));
+        await page.click(plus(citizens[1]));
         await shot('day-vote');
         await page.click('#btn-vote-close');
+        await page.waitForSelector('#screen-defense:not(.hidden)');
+        await shot('defense');
+        await toSecondVote(page);
+        for (let i = 0; i < 4; i++) await page.click('#revote-list li[data-id="' + firstMafia + '"] .stepper-plus');
+        await shot('second-vote');
+        await page.click('#btn-revote-close');
         await page.waitForSelector('#screen-dusk:not(.hidden)');
         await shot('dusk');
 
@@ -145,7 +160,12 @@ try {
         await shot('night-second-nobody-alive');
         await playNight(page, { mafia: citizens[2], detective: secondMafia });
         await toDay(page);
-        await castVotes(page, { [secondMafia]: 3 });
+        await castVotes(page, { [secondMafia]: 2 }); // five are alive: the quorum is 3
+        await shot('dusk-no-quorum');
+        await fromDusk(page);
+        await playNight(page, { mafia: citizens[3], detective: citizens[0] });
+        await toDay(page);
+        await voteOut(page, secondMafia, 2); // four are alive: the quorum is 2
         await fromDusk(page);
         await page.waitForSelector('#screen-ended:not(.hidden)');
         await shot('ended', { fullPage: true });
@@ -154,7 +174,7 @@ try {
         await page.click('#btn-undo');
         await page.waitForSelector('#screen-dusk:not(.hidden)');
         await page.click('#btn-undo');
-        await page.waitForSelector('#screen-day:not(.hidden)');
+        await page.waitForSelector('#screen-revote:not(.hidden)');
         await page.locator('#btn-new-game').scrollIntoViewIfNeeded();
         await page.click('#btn-new-game');
         await page.waitForSelector('#confirm-modal:not(.hidden)');

@@ -27,8 +27,8 @@ describe('DEFAULT_PLAYERS_COUNT', () => {
 });
 
 describe('INFO_KEYS', () => {
-    it('are the three options of the form, frozen, and each has a title and a text in both languages', () => {
-        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath']);
+    it('are the four options of the form, frozen, and each has a title and a text in both languages', () => {
+        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense']);
         assert.ok(Object.isFrozen(INFO_KEYS));
         for (const [lang, catalog] of [['fa', fa], ['en', en]]) {
             for (const key of INFO_KEYS) {
@@ -43,8 +43,8 @@ describe('configuration stays in sync with index.html', () => {
         const screens = [...html.matchAll(/<section id="screen-([a-z]+)"/g)].map((m) => m[1]).sort();
         assert.deepEqual(screens, [...VALID_PHASES].sort());
     });
-    it('the phases known are the welcome screen, the setup form, the reveal screen and the five phases of the engine, nothing else', () => {
-        assert.deepEqual([...VALID_PHASES], ['welcome', 'setup', 'reveal', 'night', 'morning', 'day', 'dusk', 'ended']);
+    it('the phases known are the welcome screen, the setup form, the reveal screen and the seven phases of the engine, nothing else', () => {
+        assert.deepEqual([...VALID_PHASES], ['welcome', 'setup', 'reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']);
     });
     it('the players-count field starts with the default count', () => {
         assert.match(html, new RegExp(`<input[^>]*id="setup-players-count"[^>]*value="${DEFAULT_PLAYERS_COUNT}"`));

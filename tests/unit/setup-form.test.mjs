@@ -29,6 +29,7 @@ useGameHarness(env, {
         env.el('setup-doctor-save').value = 'once';
         env.el('setup-godfather').checked = false;
         env.el('setup-reveal-death').checked = true;
+        env.el('setup-defense').checked = true;
         form.resetSetupForm();
     }
 });
@@ -183,16 +184,24 @@ describe('the godfather switch', () => {
 
 describe('the rules the form shows', () => {
     it('start as the defaults: the doctor may save themselves once, no godfather, the role of the eliminated is revealed', () => {
-        assert.deepEqual(form.readRulesFromForm(), { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true });
+        assert.deepEqual(form.readRulesFromForm(), { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true });
     });
 
     it('follow the select and the switches, and the godfather only while it is allowed', () => {
         env.el('setup-doctor-save').value = 'never';
         godfatherBox().checked = true;
         env.el('setup-reveal-death').checked = false;
-        assert.deepEqual(form.readRulesFromForm(), { doctorSelfSave: 'never', godfather: true, revealRoleOnDeath: false });
+        env.el('setup-defense').checked = false;
+        assert.deepEqual(form.readRulesFromForm(), { doctorSelfSave: 'never', godfather: true, revealRoleOnDeath: false, defense: false });
         gameState.settings.playersCount = 5;
         assert.equal(form.readRulesFromForm().godfather, false);
+    });
+
+    it('have a defense switch that starts on and is read as the engine\'s `defense`', () => {
+        assert.equal(env.el('setup-defense').checked, true);
+        assert.equal(form.readRulesFromForm().defense, true);
+        env.el('setup-defense').checked = false;
+        assert.equal(form.readRulesFromForm().defense, false);
     });
 });
 
@@ -203,12 +212,13 @@ describe('resetSetupForm: nothing is remembered from the last game', () => {
         env.el('setup-doctor-save').value = 'always';
         godfatherBox().checked = true;
         env.el('setup-reveal-death').checked = false;
+        env.el('setup-defense').checked = false;
         form.resetSetupForm();
         assert.equal(countField().value, String(DEFAULT_PLAYERS_COUNT));
         assert.equal(gameState.settings.playersCount, DEFAULT_PLAYERS_COUNT);
         assert.equal(inputs().length, DEFAULT_PLAYERS_COUNT);
         assert.equal(names()[0], 'بازیکن ۱');
-        assert.deepEqual(form.readRulesFromForm(), { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true });
+        assert.deepEqual(form.readRulesFromForm(), { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true });
     });
 
     it('writes nothing to storage', () => {

@@ -91,6 +91,15 @@ describe('the precache (production build)', () => {
         assert.ok(list.some((file) => file === 'js/game/view.js') && list.some((file) => file === 'js/game/engine.js'), 'the engine modules the screens use');
     });
 
+    it('lists the module of the vote (js/game/vote.js), which the engine imports, and every other module of js/game/', async () => {
+        const list = (await precacheList()).map((file) => file.replace(/^\.\//, ''));
+        const graph = (await importGraph('js/main.js')).map((url) => url.replace(baseUrl, ''));
+        for (const module of ['constants', 'engine', 'json', 'persistence', 'roles', 'rules', 'view', 'vote']) {
+            assert.ok(list.includes(`js/game/${module}.js`), `js/game/${module}.js is in the precache`);
+            assert.ok(graph.includes(`js/game/${module}.js`), `js/game/${module}.js is loaded by main.js`);
+        }
+    });
+
     it('the cache the worker filled holds exactly that list, every entry a real answer', async () => {
         const context = await installedContext();
         try {
@@ -154,6 +163,26 @@ describe('a first load with no network', () => {
             await page.waitForSelector('#screen-night:not(.hidden)');
             assert.equal(await page.locator('#players-list .player-name').count(), 4);
             assert.equal(await page.locator('#night-steps [data-status="done"]').count(), 1, 'the step that was recorded stays recorded');
+            // The rest of the night, its explicit end, and a day with a defense and a second vote: all from the cache.
+            for (let done = 2; done <= 3; done++) {
+                await page.click('#night-targets button >> nth=0');
+                await page.click('#btn-night-confirm');
+                await page.waitForFunction((n) => document.querySelectorAll('#night-steps [data-status="done"]').length === n, done);
+            }
+            await page.waitForSelector('#night-ready:not(.hidden)');
+            assert.equal(await page.isVisible('#night-detective'), true, "the detective's answer, offline too");
+            await page.click('#btn-night-end');
+            await page.waitForSelector('#screen-morning:not(.hidden)');
+            await page.click('#btn-morning-continue');
+            await page.waitForSelector('#screen-day:not(.hidden)');
+            for (let i = 0; i < 2; i++) await page.click('#vote-list li:first-child .stepper-plus'); // 3 or 4 alive: the quorum is 2
+            await page.click('#btn-vote-close');
+            await page.waitForSelector('#screen-defense:not(.hidden)');
+            await page.click('#btn-defense-continue');
+            await page.waitForSelector('#screen-revote:not(.hidden)');
+            for (let i = 0; i < 2; i++) await page.click('#revote-list li:first-child .stepper-plus');
+            await page.click('#btn-revote-close');
+            await page.waitForSelector('#screen-dusk:not(.hidden), #screen-ended:not(.hidden)');
             const stray = answered.filter((r) => r.url.startsWith(baseUrl) && !r.fromWorker).map((r) => r.url);
             assert.deepEqual(stray, [], 'everything came from the service worker');
             assert.deepEqual(problems, []);

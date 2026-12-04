@@ -1,5 +1,5 @@
 /**
- * Setup screen: the players-count field, one name field per player, the three rules of the game and the button
+ * Setup screen: the players-count field, one name field per player, the four rules of the game and the button
  * that deals the roles. This file reads and writes the page; what a name may be, the default names and what the
  * rules engine's refusals mean live in `ui/setupModel.js` (pure, tested without a page).
  *
@@ -170,11 +170,13 @@ export function readRulesFromForm() {
     const select = document.getElementById('setup-doctor-save');
     const godfather = document.getElementById('setup-godfather');
     const revealRoleOnDeath = document.getElementById('setup-reveal-death');
+    const defense = document.getElementById('setup-defense');
     return readFormRules(
         {
             doctorSelfSave: select ? select.value : FORM_DEFAULT_RULES.doctorSelfSave,
             godfather: godfather ? godfather.checked : FORM_DEFAULT_RULES.godfather,
-            revealRoleOnDeath: revealRoleOnDeath ? revealRoleOnDeath.checked : FORM_DEFAULT_RULES.revealRoleOnDeath
+            revealRoleOnDeath: revealRoleOnDeath ? revealRoleOnDeath.checked : FORM_DEFAULT_RULES.revealRoleOnDeath,
+            defense: defense ? defense.checked : FORM_DEFAULT_RULES.defense
         },
         gameState.settings.playersCount
     );
@@ -203,6 +205,8 @@ export function resetSetupForm() {
     if (select) select.value = FORM_DEFAULT_RULES.doctorSelfSave;
     const death = document.getElementById('setup-reveal-death');
     if (death) death.checked = FORM_DEFAULT_RULES.revealRoleOnDeath;
+    const defense = document.getElementById('setup-defense');
+    if (defense) defense.checked = FORM_DEFAULT_RULES.defense;
     const godfather = document.getElementById('setup-godfather');
     if (godfather) godfather.checked = FORM_DEFAULT_RULES.godfather;
     syncGodfatherSwitch();

@@ -187,23 +187,24 @@ for (const lang of LANGS) {
                     assert.equal(await page.locator('#players-list .player-role').count(), 0, 'hidden again, out of the page');
                     await assertNoRoleInPage(page, 'night, hidden again');
 
-                    assert.deepEqual(await page.locator('#rules-list li').allTextContents(), [say(lang, 'game.rule.selfSave.once'), say(lang, 'game.rule.godfather.on'), say(lang, 'game.rule.revealRole.on')]);
+                    assert.deepEqual(await page.locator('#rules-list li').allTextContents(), [say(lang, 'game.rule.selfSave.once'), say(lang, 'game.rule.godfather.on'), say(lang, 'game.rule.revealRole.on'), say(lang, 'game.rule.defense.on')]);
                 },
                 { lang }
             );
         });
 
-        it('the rules typed in the form are the rules listed: self-save never, no godfather, roles of the dead not announced', async () => {
+        it('the rules typed in the form are the rules listed: self-save never, no godfather, roles of the dead not announced, no defense', async () => {
             await game(
                 async (page) => {
                     await goSetup(page);
                     await page.selectOption('#setup-doctor-save', 'never');
                     await page.locator('label.switch:has(#setup-reveal-death)').click();
+                    await page.locator('label.switch:has(#setup-defense)').click();
                     await deal(page);
                     const rules = (await savedState(page)).game.setup.rules;
-                    assert.deepEqual(rules, { doctorSelfSave: 'never', godfather: false, revealRoleOnDeath: false });
+                    assert.deepEqual(rules, { doctorSelfSave: 'never', godfather: false, revealRoleOnDeath: false, defense: false });
                     await passAll(page, lang, await savedPlayers(page));
-                    assert.deepEqual(await page.locator('#rules-list li').allTextContents(), [say(lang, 'game.rule.selfSave.never'), say(lang, 'game.rule.godfather.off'), say(lang, 'game.rule.revealRole.off')]);
+                    assert.deepEqual(await page.locator('#rules-list li').allTextContents(), [say(lang, 'game.rule.selfSave.never'), say(lang, 'game.rule.godfather.off'), say(lang, 'game.rule.revealRole.off'), say(lang, 'game.rule.defense.off')]);
                 },
                 { lang }
             );
@@ -377,7 +378,7 @@ describe('the "resume" button', () => {
 describe('a damaged save', () => {
     const record = (phase, game, version = SAVE_VERSION) => JSON.stringify({ version, state: { phase, reveal: { index: 0 }, game } });
     const good = (game) => record('reveal', game);
-    const roleless = { version: 1, setup: { players: [{ id: 'p1', name: 'A', role: 'mafia' }, { id: 'p2', name: 'B', role: 'detective' }, { id: 'p3', name: 'C', role: 'citizen' }], rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true } }, actions: [] };
+    const roleless = { version: 2, setup: { players: [{ id: 'p1', name: 'A', role: 'mafia' }, { id: 'p2', name: 'B', role: 'detective' }, { id: 'p3', name: 'C', role: 'citizen' }], rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true } }, actions: [] };
     const DAMAGED = {
         'text that is not JSON': '{ not json',
         'a list': '[1,2,3]',
@@ -386,10 +387,12 @@ describe('a damaged save', () => {
         'a save of the version before this one, with its moderator screen': record('moderator', roleless, SAVE_VERSION - 1),
         'the same game and phase in the version before this one': record('night', roleless, SAVE_VERSION - 1),
         'no game in the state': JSON.stringify({ version: SAVE_VERSION, state: { phase: 'night', reveal: { index: 0 } } }),
+        'a game of the first format (version 1: no END_NIGHT, no defense rule)': record('night', { ...roleless, version: 1, setup: { ...roleless.setup, rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true } } }),
+        'a game whose rules have no defense option': record('night', { ...roleless, setup: { ...roleless.setup, rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true } } }),
         'a game that is not one': record('night', { hello: 'world' }),
         'the removed moderator screen': record('moderator', roleless),
         'an action the engine refuses': record('night', { ...roleless, actions: [{ type: 'MAFIA_KILL', target: 'p99' }] }),
-        'a game with a role that does not exist': good({ version: 1, setup: { players: [{ id: 'p1', name: 'A', role: 'wizard' }, { id: 'p2', name: 'B', role: 'mafia' }, { id: 'p3', name: 'C', role: 'citizen' }], rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true } }, actions: [] }),
+        'a game with a role that does not exist': good({ version: 2, setup: { players: [{ id: 'p1', name: 'A', role: 'wizard' }, { id: 'p2', name: 'B', role: 'mafia' }, { id: 'p3', name: 'C', role: 'citizen' }], rules: { doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true } }, actions: [] }),
         'a game phase with no game': record('day', null),
         'a reveal that already has an action': record('reveal', { ...roleless, actions: [{ type: 'MAFIA_KILL', target: 'p3' }] })
     };
@@ -427,7 +430,7 @@ describe('a damaged save', () => {
 });
 
 describe('the form', () => {
-    it('starts with 8 default names, the three rules at their defaults, and "deal" and "back"', async () => {
+    it('starts with 8 default names, the four rules at their defaults, and "deal" and "back"', async () => {
         for (const lang of LANGS) {
             await game(
                 async (page) => {
@@ -436,6 +439,7 @@ describe('the form', () => {
                     assert.equal(await page.inputValue('#setup-doctor-save'), 'once');
                     assert.equal(await page.isChecked('#setup-godfather'), false);
                     assert.equal(await page.isChecked('#setup-reveal-death'), true);
+                    assert.equal(await page.isChecked('#setup-defense'), true, 'defense before elimination starts on');
                     assert.equal(await page.isEnabled('#setup-godfather'), true);
                     assert.equal(await page.textContent('#names-limit-hint'), say(lang, 'setup.limit.names', { max: digits(24, lang) }));
                     await assertFitsPhone(page, `setup ${lang}`);
@@ -512,7 +516,7 @@ describe('the form', () => {
             await game(
                 async (page) => {
                     await goSetup(page);
-                    for (const [id, key] of [['btn-info-doctor-save', 'doctorSelfSave'], ['btn-info-godfather', 'godfather'], ['btn-info-reveal-death', 'revealRoleOnDeath']]) {
+                    for (const [id, key] of [['btn-info-doctor-save', 'doctorSelfSave'], ['btn-info-godfather', 'godfather'], ['btn-info-reveal-death', 'revealRoleOnDeath'], ['btn-info-defense', 'defense']]) {
                         await page.click(`#${id}`);
                         await page.waitForSelector('#info-modal:not(.hidden)');
                         assert.equal(await page.textContent('#info-modal-title'), say(lang, `info.${key}.title`));

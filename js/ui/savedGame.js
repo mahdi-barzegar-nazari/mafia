@@ -14,7 +14,7 @@ import { deserializeGame } from '../game/persistence.js';
 import { sanitizeRevealIndex } from './revealFlow.js';
 
 /** The phases a saved game can come back to. The welcome and setup screens hold no game, so they are never saved. */
-export const RESUMABLE_PHASES = Object.freeze(['reveal', 'night', 'morning', 'day', 'dusk', 'ended']);
+export const RESUMABLE_PHASES = Object.freeze(['reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']);
 
 /**
  * The game that can be resumed: `{ phase, game, revealIndex }`, or null when nothing is saved or what is saved is

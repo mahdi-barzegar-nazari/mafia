@@ -1,3 +1,5 @@
+import { VOTE_OUTCOMES } from '../game/constants.js';
+
 /**
  * What the morning, the dusk and the end of the game say, without the DOM and without any text: plain outcome
  * objects derived from a state of the rules engine. `ui/outcomeTexts.js` turns them into sentences.
@@ -32,16 +34,40 @@ export function morningOutcome(state) {
     return death ? { kind: 'death', ...death } : { kind: 'nobody' };
 }
 
+/** The highest count of a tally (0 for an empty one or for no tally). */
+function topCount(tally) {
+    return tally ? Math.max(0, ...Object.values(tally)) : 0;
+}
+
 /**
- * The result of the vote, or null outside the dusk:
- * `{ kind: 'eliminated', id, name, role }`, `{ kind: 'tie' }` (a shared top count: nobody is eliminated) or
- * `{ kind: 'none' }` (no votes at all, or none that counted: nobody is eliminated).
+ * The result of the day's voting, or null outside the dusk. `kind` is the engine's outcome name (it carries the
+ * numbers the text needs; the role is null unless the rules announce it):
+ *   `{ kind: 'eliminated', id, name, role, count, quorum }`  one player was voted out; `count` is his votes in the
+ *                                                            vote that decided it (the second one after a defense)
+ *   `{ kind: 'noQuorum', quorum }`                           nobody reached the quorum in the first vote
+ *   `{ kind: 'tieAfterDefense', count, quorum }`             the second vote's top count is shared; `count` is it
+ *   `{ kind: 'belowQuorumAfterDefense', count, quorum }`     the second vote's top count is below the quorum
  */
 export function duskOutcome(state) {
-    if (!state || state.phase !== 'dusk' || !state.vote) return null;
-    if (state.vote.tie) return { kind: 'tie' };
-    const death = deathOf(state);
-    return death ? { kind: 'eliminated', ...death } : { kind: 'none' };
+    if (!state || state.phase !== 'dusk' || !state.announcement) return null;
+    const { announcement } = state;
+    const { quorum } = announcement;
+    switch (announcement.outcome) {
+        case VOTE_OUTCOMES.ELIMINATED: {
+            const death = deathOf(state);
+            if (!death) return null;
+            const decisive = announcement.secondTally ?? announcement.firstTally;
+            return { kind: VOTE_OUTCOMES.ELIMINATED, ...death, count: Object.hasOwn(decisive, death.id) ? decisive[death.id] : 0, quorum };
+        }
+        case VOTE_OUTCOMES.NO_QUORUM:
+            return { kind: VOTE_OUTCOMES.NO_QUORUM, quorum };
+        case VOTE_OUTCOMES.TIE_AFTER_DEFENSE:
+            return { kind: VOTE_OUTCOMES.TIE_AFTER_DEFENSE, count: topCount(announcement.secondTally), quorum };
+        case VOTE_OUTCOMES.BELOW_QUORUM_AFTER_DEFENSE:
+            return { kind: VOTE_OUTCOMES.BELOW_QUORUM_AFTER_DEFENSE, count: topCount(announcement.secondTally), quorum };
+        default:
+            return null;
+    }
 }
 
 /** 'town', 'mafia' or null. Only the ended phase has a winner to announce. */

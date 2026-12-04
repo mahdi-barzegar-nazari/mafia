@@ -4,6 +4,28 @@
 
 Step 3 of 4: **the game is playable.** Step 3B adds the night, the morning, the day, the dusk and the end of the game, the players panel, undo and a guard against the double tap, on top of step 3A's setup form, hand-off of the roles and save and resume, and step 2's engine.
 
+### Fix: the rules, after the first playtest
+
+A first real playtest found rule bugs. This entry fixes them end to end, in the engine and on the screens. No timers, speaking times, warnings, penalties, optional roles or sound were added.
+
+#### Changed: the engine (`js/game/`, `js/data/`)
+
+- **The mafia cannot kill its own team.** `MAFIA_KILL` accepts only a living player who is not in the mafia team (no mafia, no godfather); otherwise `TARGET_IS_MAFIA`. `getModeratorView` offers only those names. (This replaces the old rule that allowed killing a mafia member, so the town now wins only by a vote.)
+- **The night ends with an explicit action.** After the last required step the state is still `night`, with `step: null` and `readyToEnd: true`; the new action `END_NIGHT` resolves it exactly as the automatic resolution did and moves to `morning` (`WRONG_PHASE` outside the night, `NIGHT_NOT_READY` before it is ready). Undo of `END_NIGHT` returns to the ready-to-end night. The detective's answer (`inputs.detective = { target, isMafia }`, the godfather reading as not mafia) is readable as soon as `DETECTIVE_CHECK` is recorded.
+- **A new vote.** The quorum is `ceil(alive / 2)`, fixed in `state.vote.quorum` when the day opens. A tally is `{ playerId: votes }` over living candidates, each from 0 to `alive - 1`, with no limit on the total (`INVALID_TALLY` otherwise). The phases are now `night`, `morning`, `day`, `defense`, `revote`, `dusk`, `ended`. Nobody at the quorum: `noQuorum`. With the new rule `defense` (default on) every candidate at the quorum goes to the `defense` (then `CONTINUE` to `revote`); with it off a unique top count at the quorum is out at once and only a tie at the top goes to the defense. The second vote takes only the defenders: a unique top count at the quorum is eliminated (`eliminated`); a shared one is `tieAfterDefense`; one below the quorum is `belowQuorumAfterDefense`. Only one player ever leaves per day. The dusk's announcement carries the outcome, both tallies, the quorum, the defenders and the eliminated player.
+- New module `js/game/vote.js` (the quorum and the vote decisions as pure functions). `GAME_SAVE_VERSION` is 2 and the app's `SAVE_VERSION` is 4: a save of another version is ignored as before. New error codes `TARGET_IS_MAFIA` and `NIGHT_NOT_READY`. `docs/game-rules.md` is rewritten for all of it.
+
+#### Changed: the screens
+
+- **Night:** the mafia's list has no mafia-team name; when every step is recorded an "End the night" button appears (the pause line of a dead last role stays in the list); right after the check a clearly marked moderator-only box says "{name} is mafia" / "{name} is not mafia" with a hint to signal the detective, until the night ends. The box is emptied with the night, so the sentence is nowhere in the page afterwards, and a stale "Confirm: {name}" is no longer left in the hidden part of the screen.
+- **Day and second vote:** each candidate goes from 0 to alive - 1 (no "used of max" total), "A player needs {n} votes" is shown and a candidate at the quorum is marked. The second vote lists only the defenders. New **defense** screen (defenders in order, with their first-vote counts, and "Go to the second vote"). The **dusk** has one text per outcome.
+- **Setup:** a new switch "Defense before elimination" (on by default) with an (i) help text, saved in the rules and listed in the players panel. `tests/e2e/fixtures/persian-baseline.json` was regenerated with `make-persian-baseline.mjs` (the welcome part is identical; the setup part gains the new label, its (i) icon and its help button's name).
+- The UI phases follow the engine's (`defense` and `revote` added to the phase list, the save/resume phases, the focus on the heading, the live line, undo and new-game chrome, the roles-panel reset; the hand-off guard is untouched).
+
+#### Tests
+
+Unit tests: 1201 before, 1344 after (new `game-vote.test.mjs`, the fuzz test rewritten). End-to-end tests: 329 before, 348 after (new `vote-rules.test.mjs`; the play-through, play-chrome, layout and screenshot scripts follow the new flow). The screenshots of the changed and new screens were refreshed (fa and en, one dark theme).
+
 ### Fix: the reverse double tap on the role cards
 
 A small fix on top of step 3B. `js/game/` and `js/data/` are untouched.
@@ -31,7 +53,7 @@ A small fix on top of step 3B. `js/game/` and `js/data/` are untouched.
 
 #### Added
 
-- **Five phases of the engine as screens:** `night`, `morning`, `day`, `dusk`, `ended` (`VALID_PHASES` is now `welcome`, `setup`, `reveal` and these five), a `<section>` each in `index.html`, bindings and actions (`NIGHT_SELECT`, `NIGHT_CONFIRM`, `TOGGLE_NOTES`, `CONTINUE_GAME`, `VOTE_STEP`, `VOTE_CLOSE`, `UNDO_GAME`, `NEW_GAME_NOW`). After the reveal `gameState.phase` always equals the engine phase of `getState(gameState.game)` and is derived again after every action and every undo.
+- **The engine's phases as screens:** `night`, `morning`, `day`, `dusk`, `ended` (the rules fix above adds `defense` and `revote`; `VALID_PHASES` is `welcome`, `setup`, `reveal` and these), a `<section>` each in `index.html`, bindings and actions (`NIGHT_SELECT`, `NIGHT_CONFIRM`, `TOGGLE_NOTES`, `CONTINUE_GAME`, `VOTE_STEP`, `VOTE_CLOSE`, `UNDO_GAME`, `NEW_GAME_NOW`). After the reveal `gameState.phase` always equals the engine phase of `getState(gameState.game)` and is derived again after every action and every undo.
 - **The night screen.** The three steps with a status each (done, now, waiting, nobody alive); a step nobody is alive for stays in the list with a line telling the moderator to pause as if calling that role. The current step's instruction (the mafia step says the team, godfather included while one is alive, agree on ONE target), one button per target the engine allows (`aria-pressed`), a separate "Confirm: {name}" that is disabled until a name is picked and is the only thing that calls `applyAction`. The doctor's own name is missing, with a note, when self-save is refused; the detective's never appears. **Nothing about a chosen target is on the screen**; a finished step is only marked done.
 - **The morning.** The public announcement (the role of the eliminated only when the engine put it in the announcement, never looked up in the player list) or "nobody died"; "Continue" (to the end screen when the engine already has a winner). The moderator notes (what the detective learned, the godfather reading as "not mafia"; that the doctor saved the target) are behind a toggle with `aria-expanded`, closed by default, closed on every phase change and when the page goes out of sight, and **not in the DOM** while closed.
 - **The day.** A stepper (minus, count, plus) per living player, "{used} of {max} votes given", a plus that is disabled when no vote is left (the total never exceeds the living), "Close the vote" (`CAST_VOTES` with the non-zero counts); zero votes is allowed and said so in a hint. Counts live in `session`, reset on every phase change, every undo and every reload; they survive the page going out of sight (not secret).

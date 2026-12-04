@@ -25,10 +25,10 @@ export const DOCTOR_SAVE_MODES = Object.freeze(['never', 'once', 'always']);
 
 /**
  * What the rules part of the form shows before anyone touches it: the doctor may save themselves once, no
- * godfather, the role of a player who is out is announced. `index.html` carries the same values, and
- * tests/unit/setup-model.test.mjs compares both with the engine's own defaults.
+ * godfather, the role of a player who is out is announced, defense before elimination is on. `index.html` carries
+ * the same values, and tests/unit/setup-model.test.mjs compares both with the engine's own defaults.
  */
-export const FORM_DEFAULT_RULES = Object.freeze({ doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true });
+export const FORM_DEFAULT_RULES = Object.freeze({ doctorSelfSave: 'once', godfather: false, revealRoleOnDeath: true, defense: true });
 
 // ---------------------------------------------------------------------------------------------------
 // Names
@@ -203,13 +203,14 @@ export function dealGame(names, rules, random = cryptoUnitRandom) {
 }
 
 /**
- * The rules the form asks for, from what it shows: the doctor's select value and the two switches. The godfather
+ * The rules the form asks for, from what it shows: the doctor's select value and the three switches. The godfather
  * counts only while the count allows him (a switch that is disabled but still ticked asks for nothing).
  */
-export function readFormRules({ doctorSelfSave, godfather, revealRoleOnDeath }, count) {
+export function readFormRules({ doctorSelfSave, godfather, revealRoleOnDeath, defense }, count) {
     return {
         doctorSelfSave: DOCTOR_SAVE_MODES.includes(doctorSelfSave) ? doctorSelfSave : FORM_DEFAULT_RULES.doctorSelfSave,
         godfather: Boolean(godfather) && godfatherAvailable(count),
-        revealRoleOnDeath: Boolean(revealRoleOnDeath)
+        revealRoleOnDeath: Boolean(revealRoleOnDeath),
+        defense: Boolean(defense)
     };
 }

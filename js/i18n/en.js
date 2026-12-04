@@ -35,6 +35,16 @@
  *   town ............. everyone who is not on the mafia team, as a side that wins   (Persian: shahrvandan) (ended.winner.town)
  *   undo ............. take the last move back                                      (Persian: vagard)      (game.undo)
  *
+ * Terms of the vote (the quorum, the defense and the second vote; the keys are in the brackets):
+ *
+ *   quorum ........... the votes a player needs to count: half of the living players, rounded up
+ *                                                                                  (Persian: hadd-e nesab) (day.quorum)
+ *   defense .......... a player who reached the quorum speaks for himself before the second vote
+ *                                                                                  (Persian: defa)        (defense.hint)
+ *   defender ......... a player who defends himself                                (Persian: modafe)      (defense.list.aria)
+ *   second vote ...... the vote among the defenders only                           (Persian: ray-giri-e dovom) (game.heading.revote)
+ *   end the night .... the moderator's button that resolves the night              (Persian: payan-e shab) (night.end)
+ *
  * Typography: ’ for apostrophes, “ ” for the quotes around a name in a list of names.
  */
 
@@ -107,6 +117,7 @@ export const en = {
     'setup.godfather.label': 'Godfather',
     'setup.hint.godfatherMin': 'The godfather needs at least {min} players.',
     'setup.revealDeath.label': 'Reveal roles of eliminated players',
+    'setup.defense.label': 'Defense before elimination',
     'setup.deal': 'Deal roles 🎭',
     'setup.error.nameEmpty': 'Player {n} needs a name!',
     'setup.error.nameTooLong': 'Player {n}’s name is longer than {max} characters!',
@@ -157,9 +168,12 @@ export const en = {
     'game.heading.night': 'Night {n}',
     'game.heading.morning': 'Morning after night {n}',
     'game.heading.day': 'Day {n}',
+    'game.heading.defense': 'Day {n}: defense',
+    'game.heading.revote': 'Day {n}: second vote',
     'game.heading.dusk': 'Day {n}: the vote result',
     'game.heading.ended': 'Game over · round {n}',
     'game.live.night': '{heading}. Now: {step}',
+    'game.live.nightReady': '{heading}. Every role has acted: end the night when you’re ready.',
     'game.live.ended': '{heading} — {winner}',
     'game.continue': 'Continue',
     'game.undo': 'Undo',
@@ -180,6 +194,8 @@ export const en = {
     'game.rule.godfather.off': 'There is no godfather.',
     'game.rule.revealRole.on': 'The role of an eliminated player is announced.',
     'game.rule.revealRole.off': 'The role of an eliminated player stays secret.',
+    'game.rule.defense.on': 'A player who reaches the quorum defends themselves, then there is a second vote.',
+    'game.rule.defense.off': 'The player with the most votes (at least the quorum) is eliminated at once; a tie at the top goes to a defense and a second vote.',
 
     // ---- Night screen
     'night.step.mafia.name': 'Mafia team',
@@ -201,6 +217,12 @@ export const en = {
     'night.targets.aria': 'Choose a target',
     'night.confirm.none': 'Pick a name first',
     'night.confirm': 'Confirm: {name}',
+    'night.detective.title': 'Moderator only',
+    'night.detective.mafia': '{name} is mafia.',
+    'night.detective.innocent': '{name} is not mafia.',
+    'night.detective.hint': 'Now signal the detective with a thumbs up or a thumbs down, as agreed at your table.',
+    'night.end.instruction': 'Every role has acted. Press the button when the table is ready to wake up.',
+    'night.end': 'End the night',
 
     // ---- Morning screen
     'morning.death': '{name} was eliminated in the night.',
@@ -214,20 +236,32 @@ export const en = {
     'morning.note.saved': 'The doctor saved {name}, so nobody was eliminated.',
 
     // ---- Day screen: the vote
-    'day.hint': 'Let the table talk, then count the raised hands and enter each player’s votes.',
+    'day.hint': 'Let the table talk, then count the raised hands and enter each player’s votes. Everyone can vote for as many players as they like.',
     'day.list.aria': 'Votes for each player',
-    'day.counter.one': '{used} of {count} vote given',
-    'day.counter.other': '{used} of {count} votes given',
+    'day.quorum': 'A player needs {n} votes',
     'day.vote.minus': 'One fewer vote for {name}',
     'day.vote.plus': 'One more vote for {name}',
-    'day.zeroHint': 'If nobody gets a vote, nobody is eliminated.',
+    'day.zeroHint': 'If nobody reaches the quorum, nobody is eliminated.',
     'day.close': 'Close the vote',
+    'vote.reached': 'Quorum reached',
+
+    // ---- Defense screen: the players who reached the quorum speak
+    'defense.hint': 'Each player below now speaks in their own defense, in this order. When the speeches are done, go to the second vote.',
+    'defense.list.aria': 'Players defending themselves',
+    'defense.votes.one': '{count} vote',
+    'defense.votes.other': '{count} votes',
+    'defense.continue': 'Go to the second vote',
+
+    // ---- Revote screen: the second vote, only among the defenders
+    'revote.hint': 'Second vote: only the players who just defended themselves can get votes. Count the raised hands again.',
+    'revote.rule': 'The top count wins only if it reaches the quorum and nobody shares it. Otherwise nobody is eliminated.',
 
     // ---- Dusk screen: the result of the vote
-    'dusk.eliminated': '{name} was eliminated by the vote.',
-    'dusk.eliminated.role': '{name} was eliminated by the vote. Their role: {role}.',
-    'dusk.tie': 'The vote is tied: nobody is eliminated.',
-    'dusk.none': 'No votes were given, so nobody was eliminated.',
+    'dusk.eliminated': '{name} was eliminated by the vote with {count} votes.',
+    'dusk.eliminated.role': '{name} was eliminated by the vote with {count} votes. Their role: {role}.',
+    'dusk.noQuorum': 'Nobody reached the quorum ({quorum} votes), so nobody is eliminated.',
+    'dusk.tieAfterDefense': 'The second vote is tied at {count} votes: nobody is eliminated.',
+    'dusk.belowQuorumAfterDefense': 'The top count in the second vote, {count}, is below the quorum ({quorum} votes): nobody is eliminated.',
 
     // ---- End of the game
     'ended.winner.town': 'The town wins',
@@ -239,5 +273,7 @@ export const en = {
     'info.godfather.title': '🎩 Godfather',
     'info.godfather.text': 'A mafia role that the detective sees as innocent. The option stays off while there are too few players.',
     'info.revealRoleOnDeath.title': '🪪 Reveal the role of eliminated players',
-    'info.revealRoleOnDeath.text': 'When on, a player who is eliminated (at night or by the vote) has their role announced to everyone. When off, only the elimination is announced and the role stays secret.'
+    'info.revealRoleOnDeath.text': 'When on, a player who is eliminated (at night or by the vote) has their role announced to everyone. When off, only the elimination is announced and the role stays secret.',
+    'info.defense.title': '🛡️ Defense before elimination',
+    'info.defense.text': 'When on, every player who reaches the quorum in the first vote defends themselves, then everyone votes again among them. When off, a player who alone has the most votes (and at least the quorum) is eliminated at once; only a tie at the top goes to a defense and a second vote. The quorum is half of the living players, rounded up.'
 };

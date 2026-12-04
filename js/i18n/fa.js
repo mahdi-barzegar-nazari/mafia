@@ -75,6 +75,7 @@ export const fa = {
     'setup.godfather.label': 'پدرخوانده',
     'setup.hint.godfatherMin': 'پدرخوانده از {min} بازیکن به بالا ممکن است.',
     'setup.revealDeath.label': 'نقش حذف‌شده‌ها اعلام شود',
+    'setup.defense.label': 'دفاع پیش از حذف',
     'setup.deal': 'پخش نقش‌ها 🎭',
     'setup.error.nameEmpty': 'نام بازیکن شماره‌ی {n} را بنویسید!',
     'setup.error.nameTooLong': 'نام بازیکن شماره‌ی {n} بیشتر از {max} حرف است!',
@@ -125,9 +126,12 @@ export const fa = {
     'game.heading.night': 'شب {n}',
     'game.heading.morning': 'صبح بعد از شب {n}',
     'game.heading.day': 'روز {n}',
+    'game.heading.defense': 'روز {n}: دفاع',
+    'game.heading.revote': 'روز {n}: رأی‌گیری دوم',
     'game.heading.dusk': 'روز {n}: نتیجه‌ی رأی‌گیری',
     'game.heading.ended': 'پایان بازی · دور {n}',
     'game.live.night': '{heading}. حالا نوبت: {step}',
+    'game.live.nightReady': '{heading}. همه‌ی نقش‌ها کارشان را انجام دادند؛ هر وقت آماده بودید شب را تمام کنید.',
     'game.live.ended': '{heading}. {winner}',
     'game.continue': 'ادامه',
     'game.undo': 'واگرد',
@@ -148,6 +152,8 @@ export const fa = {
     'game.rule.godfather.off': 'پدرخوانده در بازی نیست.',
     'game.rule.revealRole.on': 'نقش بازیکن حذف‌شده اعلام می‌شود.',
     'game.rule.revealRole.off': 'نقش بازیکن حذف‌شده اعلام نمی‌شود.',
+    'game.rule.defense.on': 'بازیکنی که به حد نصاب برسد از خودش دفاع می‌کند و بعد رأی‌گیری دوم برگزار می‌شود.',
+    'game.rule.defense.off': 'بازیکنی که بیشترین رأی را دارد (دست‌کم به‌اندازه‌ی حد نصاب) همان لحظه حذف می‌شود؛ اگر چند نفر در صدر مساوی باشند، دفاع و رأی‌گیری دوم برگزار می‌شود.',
 
     // ---- Night screen
     'night.step.mafia.name': 'تیم مافیا',
@@ -169,6 +175,12 @@ export const fa = {
     'night.targets.aria': 'انتخاب هدف',
     'night.confirm.none': 'اول یک نفر را انتخاب کنید',
     'night.confirm': 'تأیید: {name}',
+    'night.detective.title': 'فقط برای راوی',
+    'night.detective.mafia': '{name} مافیاست.',
+    'night.detective.innocent': '{name} مافیا نیست.',
+    'night.detective.hint': 'حالا با شست بالا یا شست پایین به کارآگاه نشان دهید، همان‌طور که سر میز قرار گذاشته‌اید.',
+    'night.end.instruction': 'همه‌ی نقش‌ها کارشان را انجام دادند. وقتی میز آماده‌ی بیدار شدن است، دکمه را بزنید.',
+    'night.end': 'پایان شب',
 
     // ---- Morning screen
     'morning.death': '{name} در شب حذف شد.',
@@ -182,20 +194,32 @@ export const fa = {
     'morning.note.saved': 'دکتر {name} را نجات داد، برای همین کسی حذف نشد.',
 
     // ---- Day screen: the vote
-    'day.hint': 'بگذارید میز صحبت کند، بعد دست‌های بالا رفته را بشمارید و رأی هر نفر را وارد کنید.',
+    'day.hint': 'بگذارید میز صحبت کند، بعد دست‌های بالا رفته را بشمارید و رأی هر نفر را وارد کنید. هر کس می‌تواند به چند نفر رأی بدهد.',
     'day.list.aria': 'رأی هر بازیکن',
-    'day.counter.one': '{used} از {count} رأی داده شده',
-    'day.counter.other': '{used} از {count} رأی داده شده',
+    'day.quorum': 'هر بازیکن به {n} رأی نیاز دارد',
     'day.vote.minus': 'یک رأی کمتر برای {name}',
     'day.vote.plus': 'یک رأی بیشتر برای {name}',
-    'day.zeroHint': 'اگر هیچ رأیی ثبت نشود، کسی حذف نمی‌شود.',
+    'day.zeroHint': 'اگر کسی به حد نصاب نرسد، کسی حذف نمی‌شود.',
     'day.close': 'بستن رأی‌گیری',
+    'vote.reached': 'به حد نصاب رسید',
+
+    // ---- Defense screen: the players who reached the quorum speak
+    'defense.hint': 'هر یک از بازیکنان زیر به‌ترتیب از خودش دفاع می‌کند. وقتی دفاع‌ها تمام شد، به رأی‌گیری دوم بروید.',
+    'defense.list.aria': 'بازیکنانی که از خود دفاع می‌کنند',
+    'defense.votes.one': '{count} رأی',
+    'defense.votes.other': '{count} رأی',
+    'defense.continue': 'رفتن به رأی‌گیری دوم',
+
+    // ---- Revote screen: the second vote, only among the defenders
+    'revote.hint': 'رأی‌گیری دوم: فقط به بازیکنانی که از خودشان دفاع کردند می‌شود رأی داد. دست‌های بالا رفته را دوباره بشمارید.',
+    'revote.rule': 'بیشترین رأی فقط وقتی برنده است که به حد نصاب برسد و کس دیگری هم‌رأی او نباشد. در غیر این صورت کسی حذف نمی‌شود.',
 
     // ---- Dusk screen: the result of the vote
-    'dusk.eliminated': '{name} با رأی‌گیری حذف شد.',
-    'dusk.eliminated.role': '{name} با رأی‌گیری حذف شد. نقش او: {role}.',
-    'dusk.tie': 'رأی‌ها مساوی شد؛ کسی حذف نمی‌شود.',
-    'dusk.none': 'رأیی داده نشد؛ پس کسی حذف نشد.',
+    'dusk.eliminated': '{name} با {count} رأی حذف شد.',
+    'dusk.eliminated.role': '{name} با {count} رأی حذف شد. نقش او: {role}.',
+    'dusk.noQuorum': 'کسی به حد نصاب ({quorum} رأی) نرسید؛ پس کسی حذف نشد.',
+    'dusk.tieAfterDefense': 'در رأی‌گیری دوم رأی‌ها با {count} رأی مساوی شد؛ کسی حذف نمی‌شود.',
+    'dusk.belowQuorumAfterDefense': 'بیشترین رأی در رأی‌گیری دوم {count} بود و به حد نصاب ({quorum} رأی) نرسید؛ کسی حذف نمی‌شود.',
 
     // ---- End of the game
     'ended.winner.town': 'شهروندان برنده شدند',
@@ -207,5 +231,7 @@ export const fa = {
     'info.godfather.title': '🎩 پدرخوانده',
     'info.godfather.text': 'یک نقش مافیایی که کارآگاه او را بی‌گناه می‌بیند. اگر بازیکنان کم باشند، این گزینه غیرفعال می‌ماند.',
     'info.revealRoleOnDeath.title': '🪪 اعلام نقش حذف‌شده‌ها',
-    'info.revealRoleOnDeath.text': 'وقتی روشن است، با حذف یک بازیکن (در شب یا با رأی‌گیری) نقش او برای همه اعلام می‌شود. وقتی خاموش است، فقط حذف شدنش اعلام می‌شود و نقشش پنهان می‌ماند.'
+    'info.revealRoleOnDeath.text': 'وقتی روشن است، با حذف یک بازیکن (در شب یا با رأی‌گیری) نقش او برای همه اعلام می‌شود. وقتی خاموش است، فقط حذف شدنش اعلام می‌شود و نقشش پنهان می‌ماند.',
+    'info.defense.title': '🛡️ دفاع پیش از حذف',
+    'info.defense.text': 'وقتی روشن است، هر بازیکنی که در رأی‌گیری اول به حد نصاب برسد از خودش دفاع می‌کند و بعد دوباره بین آن‌ها رأی‌گیری می‌شود. وقتی خاموش است، بازیکنی که تنها بیشترین رأی را دارد (و دست‌کم به حد نصاب رسیده) همان لحظه حذف می‌شود؛ فقط اگر چند نفر در صدر مساوی باشند، دفاع و رأی‌گیری دوم برگزار می‌شود. حد نصاب نصف بازیکنان زنده است، به بالا گرد شده.'
 };

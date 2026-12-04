@@ -30,9 +30,12 @@ const CONTROL_IDS = [
     'btn-reveal-hide',
     'btn-reveal-back',
     'btn-night-confirm',
+    'btn-night-end',
     'btn-morning-notes',
     'btn-morning-continue',
     'btn-vote-close',
+    'btn-defense-continue',
+    'btn-revote-close',
     'btn-dusk-continue',
     'btn-ended-new-game',
     'btn-roles-toggle',
@@ -53,7 +56,7 @@ const recorded = useGameHarness(env, {
             return button;
         });
         env.stubQuery('.lang-btn', langButtons);
-        infoButtons = ['doctorSelfSave', 'godfather', 'revealRoleOnDeath'].map((key) => {
+        infoButtons = ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense'].map((key) => {
             const button = new FakeElement(`btn-info-${key}`, 'button');
             button.dataset.info = key;
             return button;
@@ -129,9 +132,12 @@ describe('bindEvents: one control, one action', () => {
         bindEvents();
         const expected = [
             ['btn-night-confirm', { type: 'NIGHT_CONFIRM' }],
+            ['btn-night-end', { type: 'NIGHT_END' }],
             ['btn-morning-notes', { type: 'TOGGLE_NOTES' }],
             ['btn-morning-continue', { type: 'CONTINUE_GAME' }],
             ['btn-vote-close', { type: 'VOTE_CLOSE' }],
+            ['btn-defense-continue', { type: 'CONTINUE_GAME' }],
+            ['btn-revote-close', { type: 'VOTE_CLOSE' }],
             ['btn-dusk-continue', { type: 'CONTINUE_GAME' }],
             ['btn-ended-new-game', { type: 'NEW_GAME_NOW' }]
         ];
@@ -157,7 +163,7 @@ describe('bindEvents: one control, one action', () => {
         for (const button of infoButtons) button.onclick();
         env.el('btn-info-modal-close').onclick();
         const opened = actions().filter((a) => a.type === 'OPEN_MODAL');
-        assert.deepEqual(opened, [1, 2, 3].map(() => ({ type: 'OPEN_MODAL', payload: 'info-modal' })));
+        assert.deepEqual(opened, [1, 2, 3, 4].map(() => ({ type: 'OPEN_MODAL', payload: 'info-modal' })));
         assert.equal(env.el('info-modal-title').textContent.length > 0, true, 'the title was written');
         assert.deepEqual(actions().at(-1), { type: 'CLOSE_MODAL', payload: 'info-modal' });
     });

@@ -17,7 +17,7 @@ const { errorKey, errorText } = await import('../../js/ui/errorTexts.js');
 const { setLang } = await import('../../js/i18n/index.js');
 const { ERRORS } = await import('../../js/game/constants.js');
 
-const GROUPS = ['game', 'night', 'morning', 'day', 'dusk', 'ended'];
+const GROUPS = ['game', 'night', 'morning', 'day', 'vote', 'defense', 'revote', 'dusk', 'ended'];
 const keysOf = (catalog) => Object.keys(catalog).filter((key) => GROUPS.includes(key.split('.')[0]));
 const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -62,8 +62,8 @@ describe('the keys of the game screens', () => {
 
     it('is written for each language: no English text equals its Persian one, and the plural forms agree in Persian', () => {
         for (const key of keysOf(fa)) assert.notEqual(en[key], fa[key], key);
-        assert.equal(fa['day.counter.one'], fa['day.counter.other']);
-        assert.notEqual(en['day.counter.one'], en['day.counter.other']);
+        assert.equal(fa['defense.votes.one'], fa['defense.votes.other']);
+        assert.notEqual(en['defense.votes.one'], en['defense.votes.other']);
     });
 
     it('the instructions carry the words the table is told: ONE target for the mafia, godfather included', () => {
@@ -86,13 +86,42 @@ describe('the keys of the game screens', () => {
         assert.match(fa['ended.winner.mafia'], /مافیا/);
         assert.match(fa['ended.winner.town'], /شهروندان/);
     });
+
+    it('uses the glossary of the vote: quorum (حد نصاب), defense (دفاع), second vote (رأی‌گیری دوم), end the night (پایان شب)', () => {
+        for (const key of ['day.zeroHint', 'vote.reached', 'dusk.noQuorum', 'dusk.belowQuorumAfterDefense', 'game.rule.defense.on', 'info.defense.text']) assert.match(fa[key], /حد نصاب/, key);
+        for (const key of ['day.zeroHint', 'vote.reached', 'dusk.noQuorum', 'dusk.belowQuorumAfterDefense', 'game.rule.defense.on', 'info.defense.text']) assert.match(en[key], /quorum/i, key);
+        assert.match(fa['defense.hint'], /دفاع/);
+        assert.match(fa['defense.continue'], /رأی‌گیری دوم/);
+        assert.match(fa['game.heading.revote'], /رأی‌گیری دوم/);
+        assert.match(en['defense.continue'], /second vote/);
+        assert.match(en['game.heading.revote'], /second vote/);
+        assert.equal(fa['night.end'], 'پایان شب');
+        assert.equal(en['night.end'], 'End the night');
+        assert.match(en['day.quorum'], /^A player needs \{n\} votes/);
+        assert.match(en['night.detective.mafia'], /\{name\} is mafia/);
+        assert.match(en['night.detective.innocent'], /\{name\} is not mafia/);
+        assert.match(fa['night.detective.hint'], /شست/);
+        assert.match(en['night.detective.hint'], /thumbs up/);
+    });
+
+    it('has one text for each outcome of the vote, in both languages, with the numbers the outcome needs', () => {
+        assert.deepEqual(placeholders(fa['dusk.eliminated']), ['count', 'name']);
+        assert.deepEqual(placeholders(fa['dusk.eliminated.role']), ['count', 'name', 'role']);
+        assert.deepEqual(placeholders(fa['dusk.noQuorum']), ['quorum']);
+        assert.deepEqual(placeholders(fa['dusk.tieAfterDefense']), ['count']);
+        assert.deepEqual(placeholders(fa['dusk.belowQuorumAfterDefense']), ['count', 'quorum']);
+        for (const key of ['dusk.tie', 'dusk.none', 'day.counter.one', 'day.counter.other']) {
+            assert.equal(Object.hasOwn(fa, key), false, `${key} is gone from fa`);
+            assert.equal(Object.hasOwn(en, key), false, `${key} is gone from en`);
+        }
+    });
 });
 
 describe('an engine error never reaches a person as a code', () => {
     it('the two refusals a screen could cause have a message of their own, any other code the general one', () => {
         assert.equal(errorKey('SELF_SAVE_NOT_ALLOWED'), 'game.error.selfSave');
         assert.equal(errorKey('CANNOT_CHECK_SELF'), 'game.error.checkSelf');
-        for (const code of ['INVALID_TALLY', 'GAME_OVER', 'NOTHING_TO_UNDO', 'bogus', '', null, undefined, 7, 'constructor', '__proto__']) {
+        for (const code of ['INVALID_TALLY', 'TARGET_IS_MAFIA', 'NIGHT_NOT_READY', 'GAME_OVER', 'NOTHING_TO_UNDO', 'bogus', '', null, undefined, 7, 'constructor', '__proto__']) {
             assert.equal(errorKey(code), 'game.error.generic', String(code));
         }
     });

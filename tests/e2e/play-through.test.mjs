@@ -8,7 +8,7 @@
  *    the winner and every role;
  *  - a night the doctor stopped ("nobody died") and the moderator note about it;
  *  - the doctor's own name in the list, per rule (never / once / always);
- *  - a tied vote eliminates nobody;
+ *  - a first vote that nobody wins, a defense, and a second vote that is tied or below the quorum eliminate nobody;
  *  - the godfather reads as innocent in the moderator notes, a plain mafia member as mafia;
  *  - a doctor or a detective who is out is "nobody alive", with the line to pause as if calling them.
  * Undo, reload, the hidden roles and notes, the double tap and the keyboard are in play-chrome.test.mjs; the layout in
@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { startApp } from './helpers/app.mjs';
-import { assertFitsPhone, assertTouchTargets, castVotes, chooseTarget, currentStep, digits, fromDusk, idsWithRole, offeredIds, playNight, roleName, savedRecord, savedState, say, screenNow, startGame, stepStatuses, textIn, toDay, withGame } from './helpers/game.mjs';
+import { assertFitsPhone, assertTouchTargets, castSecondVotes, castVotes, chooseTarget, currentStep, digits, endNight, fromDusk, idsWithRole, offeredIds, playNight, quorumOnScreen, roleName, savedRecord, savedState, say, screenNow, startGame, stepStatuses, textIn, toDay, toSecondVote, voteOut, withGame } from './helpers/game.mjs';
 
 let app;
 let browser;
@@ -65,11 +65,18 @@ describe('a game won by the town', () => {
                     assert.equal(await text(page, '#morning-announcement'), say(lang, 'morning.death.role', { name: nameOf(players, c.citizens[0]), role: roleName(lang, 'citizen') }));
                     await toDay(page);
 
-                    // Day 1: the first mafia member gets three votes, and the dusk says who it was and what they were.
+                    // Day 1: seven are alive, the quorum is 4. The first mafia member gets 4 votes: nobody is out yet, he
+                    // defends himself, and only the second vote eliminates him; the dusk says who it was and what they were.
                     assert.equal(await text(page, '#title-day'), say(lang, 'game.heading.day', { n: digits(1, lang) }));
                     await assertFitsPhone(page, 'day 1');
-                    await castVotes(page, { [firstOut]: 3 });
-                    assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.eliminated.role', { name: nameOf(players, firstOut), role: roleName(lang, roleOf(players, firstOut)) }));
+                    await castVotes(page, { [firstOut]: 4 });
+                    assert.equal(await screenNow(page), 'defense');
+                    assert.equal(await text(page, '#title-defense'), say(lang, 'game.heading.defense', { n: digits(1, lang) }));
+                    assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 1, 'nobody is out yet but the night\'s victim');
+                    await toSecondVote(page);
+                    assert.equal(await text(page, '#title-revote'), say(lang, 'game.heading.revote', { n: digits(1, lang) }));
+                    await castSecondVotes(page, { [firstOut]: 4 });
+                    assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.eliminated.role', { name: nameOf(players, firstOut), role: roleName(lang, roleOf(players, firstOut)), count: digits(4, lang) }));
                     await fromDusk(page);
 
                     // Night 2: the second mafia member is the last one.
@@ -77,7 +84,8 @@ describe('a game won by the town', () => {
                     assert.equal(await text(page, '#title-night'), say(lang, 'game.heading.night', { n: digits(2, lang) }));
                     await playNight(page, { mafia: c.citizens[1], doctor: c.citizens[2], detective: secondOut });
                     await toDay(page);
-                    await castVotes(page, { [secondOut]: 3 });
+                    await voteOut(page, secondOut); // five are alive: the quorum is 3
+                    assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.eliminated.role', { name: nameOf(players, secondOut), role: roleName(lang, roleOf(players, secondOut)), count: digits(3, lang) }));
                     await fromDusk(page);
 
                     // The end: who won, every player with the role and the mark, no toggle, a "new game" with no question.
@@ -111,7 +119,7 @@ describe('a game won by the town', () => {
 });
 
 describe('a game won by the mafia', () => {
-    it('en: four nights of kills with nobody voted out; zero votes is allowed; the end screen says the mafia win', async () => {
+    it('en: four nights of kills with nobody reaching the quorum; zero votes is allowed; the end screen says the mafia win', async () => {
         await game(
             async (page) => {
                 const lang = 'en';
@@ -124,8 +132,9 @@ describe('a game won by the mafia', () => {
                     assert.equal(await text(page, '#morning-announcement'), say(lang, 'morning.death.role', { name: nameOf(players, c.citizens[night]), role: roleName(lang, 'citizen') }));
                     if (night === 3) break;
                     await toDay(page);
-                    await castVotes(page, {}); // nobody gets a vote: nobody is eliminated
-                    assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.none'));
+                    const quorum = await quorumOnScreen(page);
+                    await castVotes(page, {}); // nobody gets a vote: nobody reaches the quorum, nobody is eliminated
+                    assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.noQuorum', { quorum }));
                     await fromDusk(page);
                 }
                 // The mafia (2) now equal the town (doctor and detective): the morning does not announce the winner.
@@ -204,6 +213,7 @@ describe('the doctor saving themselves', () => {
             // The doctor saves themselves (and the mafia took somebody else): the second night no longer offers it.
             await chooseTarget(page, c.doctor);
             await chooseTarget(page, c.team[0]);
+            await endNight(page);
             await toDay(page);
             await castVotes(page, {});
             await fromDusk(page);
@@ -235,32 +245,58 @@ describe('the doctor saving themselves', () => {
     });
 });
 
-describe('a tied vote', () => {
-    it('en: two players with two votes each: nobody is eliminated, and the dusk says so', async () => {
+describe('a vote that eliminates nobody', () => {
+    it('en: nobody reaches the quorum: one vote, or three of seven, is not enough', async () => {
         await game(async (page) => {
             const lang = 'en';
             const players = await startGame(page, lang, 8);
             const c = cast(players);
-            await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] });
+            await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[0], detective: c.team[0] }); // saved: eight are alive
             await toDay(page);
-            await castVotes(page, { [c.citizens[1]]: 2, [c.citizens[2]]: 2 });
-            assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.tie'));
+            assert.equal(await text(page, '#day-quorum'), say(lang, 'day.quorum', { n: 4 }));
+            await castVotes(page, { [c.citizens[1]]: 3, [c.citizens[2]]: 3, [c.team[0]]: 1 });
+            assert.equal(await screenNow(page), 'dusk', 'no defense, no second vote');
+            assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.noQuorum', { quorum: 4 }));
+            assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 0, 'nobody is out');
+            await fromDusk(page);
+            assert.equal(await screenNow(page), 'night');
+            assert.equal(await page.locator('#night-targets button').count(), 6, 'the mafia is offered the six who are not on its team');
+        }, { lang: 'en' });
+    });
+
+    it('en: a tie after the defense: two players at 4 votes each, a second vote tied at 4, and everybody stays', async () => {
+        await game(async (page) => {
+            const lang = 'en';
+            const players = await startGame(page, lang, 8);
+            const c = cast(players);
+            await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] }); // seven are alive
+            await toDay(page);
+            await castVotes(page, { [c.citizens[1]]: 4, [c.citizens[2]]: 4, [c.citizens[3]]: 3 });
+            assert.equal(await screenNow(page), 'defense');
+            assert.deepEqual(await page.locator('#defense-list li .defender-name').allTextContents().then((all) => all.map(plain)), [nameOf(players, c.citizens[1]), nameOf(players, c.citizens[2])]);
+            await toSecondVote(page);
+            assert.equal(await page.locator('#revote-list li').count(), 2, 'only the defenders');
+            await castSecondVotes(page, { [c.citizens[1]]: 4, [c.citizens[2]]: 4 });
+            assert.equal(await text(page, '#dusk-result'), say(lang, 'dusk.tieAfterDefense', { count: 4 }));
             assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 1, 'only the night\'s victim is out');
             assert.ok(!(await text(page, '#dusk-result')).includes('was eliminated'));
             await fromDusk(page);
             assert.equal(await screenNow(page), 'night');
-            assert.equal(await page.locator('#night-targets button').count(), 7);
+            assert.equal(await page.locator('#night-targets button').count(), 5, 'the mafia is offered the five town players who are alive');
         }, { lang: 'en' });
     });
 
-    it('fa: the same in Persian', async () => {
+    it('fa: a second vote below the quorum: the dusk gives the top count and the quorum, in Persian', async () => {
         await game(async (page) => {
             const players = await startGame(page, 'fa', 8);
             const c = cast(players);
             await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] });
             await toDay(page);
-            await castVotes(page, { [c.citizens[2]]: 1, [c.citizens[3]]: 1, [c.team[0]]: 1 });
-            assert.equal(await text(page, '#dusk-result'), say('fa', 'dusk.tie'));
+            await castVotes(page, { [c.citizens[2]]: 5, [c.citizens[3]]: 4, [c.team[0]]: 1 });
+            await toSecondVote(page);
+            await castSecondVotes(page, { [c.citizens[2]]: 3, [c.citizens[3]]: 1 });
+            assert.equal(await text(page, '#dusk-result'), say('fa', 'dusk.belowQuorumAfterDefense', { count: digits(3, 'fa'), quorum: digits(4, 'fa') }));
+            assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 1);
         });
     });
 });
@@ -299,10 +335,10 @@ describe('a doctor or a detective who is out', () => {
             const lang = 'en';
             const players = await startGame(page, lang, 8);
             const c = cast(players);
-            // Night 1: the mafia take the doctor. Day 1: the detective is voted out.
+            // Night 1: the mafia take the doctor. Day 1: the detective is voted out (a defense and a second vote).
             await playNight(page, { mafia: c.doctor, doctor: c.citizens[0], detective: c.team[0] });
             await toDay(page);
-            await castVotes(page, { [c.detective]: 3 });
+            await voteOut(page, c.detective);
             await fromDusk(page);
 
             // Night 2: both are out.
@@ -315,9 +351,13 @@ describe('a doctor or a detective who is out', () => {
             ]);
             assert.equal(await text(page, '#night-instruction'), say(lang, c.godfather ? 'night.do.mafia.godfather' : 'night.do.mafia.plain'));
             await assertFitsPhone(page, 'night with two steps nobody is alive for');
-            // The mafia step is the only one: recording it resolves the night.
+            // The mafia step is the only one: after it the night is ready to end, and the pause lines of the two dead roles are still there.
             await chooseTarget(page, c.citizens[1]);
-            await page.waitForSelector('#screen-morning:not(.hidden)');
+            assert.equal(await page.isVisible('#night-ready'), true);
+            assert.equal(await page.isVisible('#btn-night-end'), true);
+            assert.equal(await page.locator('#night-steps li .step-pause').count(), 2);
+            assert.equal(await screenNow(page), 'night', 'it does not end by itself');
+            await endNight(page);
             assert.equal(await text(page, '#morning-announcement'), say(lang, 'morning.death.role', { name: nameOf(players, c.citizens[1]), role: roleName(lang, 'citizen') }));
         }, { lang: 'en' });
     });
@@ -336,7 +376,7 @@ describe('a doctor or a detective who is out', () => {
             await chooseTarget(page, c.citizens[1]);
             assert.equal(await currentStep(page), 'doctor');
             await chooseTarget(page, c.citizens[2]);
-            await page.waitForSelector('#screen-morning:not(.hidden)');
+            await endNight(page);
         });
     });
 });

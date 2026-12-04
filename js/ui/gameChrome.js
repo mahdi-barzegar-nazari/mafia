@@ -38,7 +38,8 @@ export function ruleLines(rules) {
     return [
         t(Object.hasOwn(SELF_SAVE_KEYS, rules.doctorSelfSave) ? SELF_SAVE_KEYS[rules.doctorSelfSave] : SELF_SAVE_KEYS.once),
         t(rules.godfather ? 'game.rule.godfather.on' : 'game.rule.godfather.off'),
-        t(rules.revealRoleOnDeath ? 'game.rule.revealRole.on' : 'game.rule.revealRole.off')
+        t(rules.revealRoleOnDeath ? 'game.rule.revealRole.on' : 'game.rule.revealRole.off'),
+        t(rules.defense ? 'game.rule.defense.on' : 'game.rule.defense.off')
     ];
 }
 

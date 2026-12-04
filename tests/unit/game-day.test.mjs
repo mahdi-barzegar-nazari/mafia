@@ -1,24 +1,28 @@
 /**
- * The day: CONTINUE between phases, and the vote (majority, ties, empty and zero tallies, every invalid tally).
+ * The day around the vote: CONTINUE between phases, how the vote opens, what a tally may hold (every invalid tally),
+ * when a vote may happen, and the dead staying out. What a legal tally DECIDES (quorum, defense, second vote) is in
+ * game-vote.test.mjs.
  *
- * After night 1 of `eight()` (kill p5, save p6, check p1) seven players live: p1 p2 mafia, p3 doctor,
- * p4 detective, p6 p7 p8 citizens.
+ * After night 1 of `eight()` (kill p5, save p6, check p1) seven players live: p1 p2 mafia, p3 doctor, p4 detective,
+ * p6 p7 p8 citizens. The quorum is 4 and one candidate can get 0 to 6 votes.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyAction, getState } from '../../js/game/engine.js';
-import { CONTINUE, assertRefused, check, deadIds, eight, kill, play, save, toNextNight, votes } from './helpers/gameKit.mjs';
+import { CONTINUE, END, assertRefused, check, deadIds, eight, kill, play, save, toNextNight, votes } from './helpers/gameKit.mjs';
 
-const morning = (rules) => play(eight(rules), kill('p5'), save('p6'), check('p1'));
+const morning = (rules) => play(eight(rules), kill('p5'), save('p6'), check('p1'), END);
 const day = (rules) => play(morning(rules), CONTINUE);
 
 describe('CONTINUE and the order of the phases', () => {
-    it('goes night, morning, day, dusk, night, and counts the round only when a new night begins', () => {
+    it('goes night, morning, day, dusk, night when nobody reaches the quorum, and counts the round only when a new night begins', () => {
         let g = eight();
         const seen = [];
         const note = () => seen.push(`${getState(g).phase}${getState(g).round}`);
         note();
         g = play(g, kill('p5'), save('p6'), check('p1'));
+        note(); // still night: ready to end
+        g = play(g, END);
         note();
         g = play(g, CONTINUE);
         note();
@@ -26,29 +30,50 @@ describe('CONTINUE and the order of the phases', () => {
         note();
         g = play(g, CONTINUE);
         note();
-        assert.deepEqual(seen, ['night1', 'morning1', 'day1', 'dusk1', 'night2']);
+        assert.deepEqual(seen, ['night1', 'night1', 'morning1', 'day1', 'dusk1', 'night2']);
     });
 
-    it('is refused in the night and in the day: WRONG_PHASE', () => {
+    it('goes through the defense and the second vote when somebody reaches the quorum (defense on)', () => {
+        let g = day();
+        const seen = [];
+        const note = () => seen.push(`${getState(g).phase}${getState(g).round}`);
+        g = play(g, votes({ p6: 4 }));
+        note();
+        g = play(g, CONTINUE);
+        note();
+        g = play(g, votes({ p6: 4 }));
+        note();
+        g = play(g, CONTINUE);
+        note();
+        assert.deepEqual(seen, ['defense1', 'revote1', 'dusk1', 'night2']);
+    });
+
+    it('is refused in the night, in the ready-to-end night, in the day and in the second vote: WRONG_PHASE', () => {
         assertRefused(eight(), CONTINUE, 'WRONG_PHASE');
         assertRefused(play(eight(), kill('p5')), CONTINUE, 'WRONG_PHASE');
+        assertRefused(play(eight(), kill('p5'), save('p6'), check('p1')), CONTINUE, 'WRONG_PHASE');
         assertRefused(day(), CONTINUE, 'WRONG_PHASE');
+        assertRefused(play(day(), votes({ p6: 4 }), CONTINUE), CONTINUE, 'WRONG_PHASE');
     });
 
-    it('is accepted in the morning and at dusk, and carries nothing else', () => {
+    it('is accepted in the morning, in the defense and at dusk, and carries nothing else', () => {
         assert.deepEqual(play(morning(), CONTINUE).actions.at(-1), { type: 'CONTINUE' });
         const dusk = play(day(), votes({}));
         assert.equal(getState(dusk).phase, 'dusk');
         assert.deepEqual(play(dusk, CONTINUE).actions.at(-1), { type: 'CONTINUE' });
+        const defense = play(day(), votes({ p6: 4 }));
+        assert.equal(getState(defense).phase, 'defense');
+        assert.deepEqual(play(defense, CONTINUE).actions.at(-1), { type: 'CONTINUE' });
         assert.deepEqual(play(morning(), { type: 'CONTINUE', extra: 1 }).actions.at(-1), { type: 'CONTINUE' });
     });
 
-    it('starts the next night fresh: new inputs, steps by who lives, no announcement, no vote', () => {
-        const g = play(day(), votes({ p7: 3, p8: 1 }), CONTINUE);
+    it('starts the next night fresh: new inputs, steps by who lives, no announcement, no vote, not ready to end', () => {
+        const g = play(day({ defense: false }), votes({ p7: 4, p8: 1 }), CONTINUE);
         const s = getState(g);
         assert.equal(s.phase, 'night');
         assert.equal(s.round, 2);
         assert.equal(s.step, 'mafia');
+        assert.equal(s.readyToEnd, false);
         assert.deepEqual(s.inputs, { mafia: null, doctor: null, detective: null });
         assert.equal(s.announcement, null);
         assert.equal(s.vote, null);
@@ -59,7 +84,7 @@ describe('CONTINUE and the order of the phases', () => {
     it('can go on for many rounds with nobody dying: a stalemate is possible, and there is no round limit', () => {
         let g = eight({ doctorSelfSave: 'always' });
         for (let round = 1; round <= 30; round++) {
-            g = play(g, kill('p3'), save('p3'), check('p1'));
+            g = play(g, kill('p3'), save('p3'), check('p1'), END);
             g = play(g, CONTINUE, votes({ p6: 1, p7: 1 }), CONTINUE);
             assert.equal(getState(g).round, round + 1);
         }
@@ -70,75 +95,54 @@ describe('CONTINUE and the order of the phases', () => {
     });
 });
 
-describe('the vote: who is eliminated', () => {
-    it('eliminates the player with the unique top count', () => {
-        const s = getState(play(day(), votes({ p6: 3, p7: 1 })));
-        assert.equal(s.phase, 'dusk');
-        assert.deepEqual(s.vote, { tally: { p6: 3, p7: 1 }, eliminated: 'p6', tie: false });
-        assert.deepEqual(deadIds(s), ['p5', 'p6']);
-        assert.deepEqual(s.announcement, { deaths: [{ id: 'p6', role: 'citizen' }], nobodyDied: false });
+describe('how the vote opens', () => {
+    it('has no vote at night and in the morning', () => {
+        assert.equal(getState(eight()).vote, null);
+        assert.equal(getState(morning()).vote, null);
     });
 
-    it('works when the top player is not first in the list, and for a single vote', () => {
-        assert.equal(getState(play(day(), votes({ p6: 1, p7: 2, p8: 1 }))).vote.eliminated, 'p7');
-        assert.equal(getState(play(day(), votes({ p8: 1 }))).vote.eliminated, 'p8');
-        assert.equal(getState(play(day(), votes({ p1: 4, p2: 3 }))).vote.eliminated, 'p1');
+    it('opens an empty vote with the quorum of the living players at that moment', () => {
+        const s = getState(day());
+        assert.equal(s.phase, 'day');
+        assert.deepEqual(s.vote, { quorum: 4, first: null, defenders: [], second: null, outcome: null, eliminated: null });
+        assert.equal(s.announcement, null);
     });
 
-    it('reveals the role of an eliminated mafia (and of anyone) when revealRoleOnDeath is on', () => {
-        const s = getState(play(day(), votes({ p2: 2, p3: 1 })));
-        assert.deepEqual(s.announcement.deaths, [{ id: 'p2', role: 'mafia' }]);
-    });
-
-    it('says only who was eliminated when revealRoleOnDeath is off', () => {
-        const s = getState(play(day({ revealRoleOnDeath: false }), votes({ p2: 2, p3: 1 })));
-        assert.deepEqual(s.announcement, { deaths: [{ id: 'p2' }], nobodyDied: false });
-        assert.ok(!JSON.stringify(s.announcement).includes('mafia'));
-    });
-
-    it('eliminates nobody on a tie for the top: tie is true and nobodyDied is true', () => {
-        for (const tally of [{ p6: 2, p7: 2 }, { p6: 1, p7: 1 }, { p6: 2, p7: 2, p8: 1 }, { p6: 1, p7: 1, p8: 1 }, { p1: 3, p8: 3 }]) {
-            const s = getState(play(day(), votes(tally)));
-            assert.equal(s.phase, 'dusk', JSON.stringify(tally));
-            assert.deepEqual(s.vote, { tally, eliminated: null, tie: true });
-            assert.deepEqual(s.announcement, { deaths: [], nobodyDied: true });
-            assert.deepEqual(deadIds(s), ['p5']);
-        }
-    });
-
-    it('eliminates nobody for an empty tally or all zeros, and that is not a tie', () => {
-        for (const tally of [{}, { p6: 0 }, { p6: 0, p7: 0, p8: 0 }]) {
-            const s = getState(play(day(), votes(tally)));
-            assert.equal(s.phase, 'dusk');
-            assert.deepEqual(s.vote, { tally, eliminated: null, tie: false }, JSON.stringify(tally));
-            assert.deepEqual(s.announcement, { deaths: [], nobodyDied: true });
-            assert.deepEqual(deadIds(s), ['p5']);
-        }
-    });
-
-    it('does not count a tie among lower counts: only the top matters', () => {
-        const s = getState(play(day(), votes({ p6: 3, p7: 1, p8: 1 })));
-        assert.deepEqual(s.vote, { tally: { p6: 3, p7: 1, p8: 1 }, eliminated: 'p6', tie: false });
-    });
-
-    it('accepts a total equal to the number of living players, and no more', () => {
-        // seven live: a total of 7 is legal, 8 is not
-        assert.equal(getState(play(day(), votes({ p6: 4, p7: 3 }))).vote.eliminated, 'p6');
-        assertRefused(day(), votes({ p6: 4, p7: 4 }), 'INVALID_TALLY');
-        assertRefused(day(), votes({ p6: 8 }), 'INVALID_TALLY');
-    });
-
-    it('counts the living at the moment of the vote, not at the start', () => {
-        // round 2: six live, so a total of 7 is too many
-        const d2 = play(toNextNight(morning()), kill('p6'), save('p7'), check('p1'), CONTINUE);
-        assert.equal(getState(d2).phase, 'day');
-        assert.equal(getState(d2).players.filter((p) => p.alive).length, 6);
-        assertRefused(d2, votes({ p7: 4, p8: 3 }), 'INVALID_TALLY');
-        assert.equal(getState(play(d2, votes({ p7: 4, p8: 2 }))).vote.eliminated, 'p7');
+    it('counts the living when the vote opens: round 2 has six alive, so the quorum is 3', () => {
+        const d2 = play(toNextNight(morning()), kill('p6'), save('p7'), check('p1'), END, CONTINUE);
+        const s = getState(d2);
+        assert.equal(s.players.filter((p) => p.alive).length, 6);
+        assert.equal(s.vote.quorum, 3);
     });
 });
 
-describe('the vote: invalid tallies are INVALID_TALLY and change nothing', () => {
+describe('the tally: 0 to alive - 1 votes for each candidate, no limit on the total', () => {
+    it('accepts a count of alive - 1 (nobody votes for himself) and refuses alive', () => {
+        // seven live: 6 is the most one candidate can get
+        assert.equal(getState(play(day(), votes({ p6: 6 }))).phase, 'defense');
+        assertRefused(day(), votes({ p6: 7 }), 'INVALID_TALLY');
+        assertRefused(day(), votes({ p1: 7 }), 'INVALID_TALLY');
+        assertRefused(day(), votes({ p6: 8 }), 'INVALID_TALLY');
+    });
+
+    it('has no cap on the total: every voter may vote for several people', () => {
+        const everyone = { p1: 6, p2: 6, p3: 6, p4: 6, p6: 6, p7: 6, p8: 6 }; // 42 votes from seven players
+        const s = getState(play(day(), votes(everyone)));
+        assert.equal(s.phase, 'defense');
+        assert.deepEqual(s.vote.first, everyone);
+        assert.deepEqual(s.vote.defenders, ['p1', 'p2', 'p3', 'p4', 'p6', 'p7', 'p8']);
+    });
+
+    it('counts the living at the moment of the vote, not at the start', () => {
+        // round 2: six live, so one candidate gets 5 at the most
+        const d2 = play(toNextNight(morning()), kill('p6'), save('p7'), check('p1'), END, CONTINUE);
+        assert.equal(getState(d2).phase, 'day');
+        assertRefused(d2, votes({ p7: 6 }), 'INVALID_TALLY');
+        assert.equal(getState(play(d2, votes({ p7: 5 }))).phase, 'defense');
+    });
+});
+
+describe('the tally: invalid tallies are INVALID_TALLY and change nothing', () => {
     const bad = (tally, label) => it(`refuses ${label}`, () => assertRefused(day(), { type: 'CAST_VOTES', tally }, 'INVALID_TALLY'));
 
     bad(undefined, 'a missing tally');
@@ -167,23 +171,26 @@ describe('the vote: invalid tallies are INVALID_TALLY and change nothing', () =>
     bad({ p6: [1] }, 'an array as a count');
     bad({ p6: { n: 1 } }, 'an object as a count');
     bad({ p6: 1e21 }, 'a huge count');
-    bad({ p6: 4, p7: 4 }, 'a total above the number of living players');
-    bad({ p6: 1, p7: 1, p8: 1, p1: 1, p2: 1, p3: 1, p4: 1, p5: 0 }, 'a dead player even with a zero count');
+    bad({ p6: 7 }, 'a count of alive (a player cannot vote for himself)');
+    bad({ p6: 2, p7: 7 }, 'one count above alive - 1 among legal ones');
+    bad({ p1: 1, p2: 1, p3: 1, p4: 1, p5: 0, p6: 1, p7: 1, p8: 1 }, 'a dead player even with a zero count');
     bad(Object.create({ p6: 1 }), 'an object whose votes are inherited (not a plain object)');
     bad(new Map([['p6', 1]]), 'a Map');
 
     it('refuses a bad tally with the game exactly as it was, and the right vote still works after', () => {
         const g = day();
         assertRefused(g, votes({ p6: -1 }), 'INVALID_TALLY');
-        assert.equal(getState(play(g, votes({ p6: 1 }))).vote.eliminated, 'p6');
+        assert.equal(getState(play(g, votes({ p6: 1 }))).phase, 'dusk');
     });
 });
 
 describe('the vote: when it may happen', () => {
-    it('is refused outside the day: WRONG_PHASE', () => {
+    it('is refused outside the day and the second vote: WRONG_PHASE', () => {
         assertRefused(eight(), votes({}), 'WRONG_PHASE');
+        assertRefused(play(eight(), kill('p5'), save('p6'), check('p1')), votes({}), 'WRONG_PHASE');
         assertRefused(morning(), votes({ p6: 1 }), 'WRONG_PHASE');
-        assertRefused(play(day(), votes({ p6: 1 })), votes({ p7: 1 }), 'WRONG_PHASE');
+        assertRefused(play(day(), votes({ p6: 4 })), votes({ p6: 4 }), 'WRONG_PHASE'); // the defense
+        assertRefused(play(day(), votes({ p6: 1 })), votes({ p7: 1 }), 'WRONG_PHASE'); // the dusk
     });
 
     it('is checked for the phase before the tally', () => {
@@ -214,13 +221,13 @@ describe('the vote: when it may happen', () => {
 
 describe('the dead stay out', () => {
     it('cannot be targeted at night after a vote elimination either', () => {
-        const night2 = play(day(), votes({ p6: 2 }), CONTINUE);
+        const night2 = play(day({ defense: false }), votes({ p6: 4 }), CONTINUE);
         assertRefused(night2, kill('p6'), 'TARGET_DEAD');
         assertRefused(play(night2, kill('p7')), save('p6'), 'TARGET_DEAD');
     });
 
     it('cannot receive votes on the next day', () => {
-        const day2 = play(day(), votes({ p6: 2 }), CONTINUE, kill('p7'), save('p8'), check('p1'), CONTINUE);
+        const day2 = play(day({ defense: false }), votes({ p6: 4 }), CONTINUE, kill('p7'), save('p8'), check('p1'), END, CONTINUE);
         assertRefused(day2, votes({ p6: 1 }), 'INVALID_TALLY');
         assertRefused(day2, votes({ p7: 1 }), 'INVALID_TALLY');
         assert.ok(applyAction(day2, votes({ p8: 1 })).ok);

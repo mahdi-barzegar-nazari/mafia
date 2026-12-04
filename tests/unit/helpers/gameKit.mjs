@@ -43,6 +43,7 @@ export const save = (target) => ({ type: 'DOCTOR_SAVE', target });
 export const check = (target) => ({ type: 'DETECTIVE_CHECK', target });
 export const votes = (tally) => ({ type: 'CAST_VOTES', tally });
 export const CONTINUE = Object.freeze({ type: 'CONTINUE' });
+export const END = Object.freeze({ type: 'END_NIGHT' });
 
 /** Apply the actions in order and assert each is accepted. Returns the final game. */
 export function play(game, ...actions) {
@@ -55,8 +56,11 @@ export function play(game, ...actions) {
     return current;
 }
 
-/** From the morning: CONTINUE, an empty vote (nobody is eliminated), CONTINUE. The next night begins. */
+/** From the morning: CONTINUE, an empty vote (nobody reaches the quorum, nobody is eliminated), CONTINUE. The next night begins. */
 export const toNextNight = (game) => play(game, CONTINUE, votes({}), CONTINUE);
+
+/** A whole night: the three actions of the mafia, the doctor and the detective, then END_NIGHT (the morning begins). */
+export const nightOf = (game, killTarget, saveTarget, checkTarget) => play(game, kill(killTarget), save(saveTarget), check(checkTarget), END);
 
 /** Assert that the action is refused with `error`, and that nothing about the game changed. */
 export function assertRefused(game, action, error) {
@@ -75,6 +79,9 @@ export function deepFreeze(value) {
     }
     return value;
 }
+
+/** The quorum for n living players, written out as the rule says it (half, rounded up), not by the engine's function. */
+export const quorumOf = (alive) => (alive % 2 === 0 ? alive / 2 : (alive + 1) / 2);
 
 export const ids = (state, role) => state.players.filter((p) => p.role === role).map((p) => p.id);
 export const aliveIds = (state) => state.players.filter((p) => p.alive).map((p) => p.id);

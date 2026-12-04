@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { SAVE_VERSION, gameState } from '../../js/core/state.js';
-import { CONTINUE, eight, eightGodfather, kill, newGame, play, save, check, votes } from './helpers/gameKit.mjs';
+import { CONTINUE, END, check, eight, eightGodfather, kill, newGame, play, save, votes } from './helpers/gameKit.mjs';
 import { installFakeEnv } from './helpers/fakeEnv.mjs';
 import { useGameHarness } from './helpers/harness.mjs';
 
@@ -41,19 +41,27 @@ describe('loadSavedGame: a good save', () => {
 
     it('every phase of the engine comes back as itself, with no reveal index to speak of', () => {
         const night = eight();
-        const morning = play(night, kill('p5'), save('p5'), check('p1'));
+        const ready = play(night, kill('p5'), save('p5'), check('p1'));
+        const morning = play(ready, END);
         const day = play(morning, CONTINUE);
-        const dusk = play(day, votes({ p1: 3 }));
+        const defense = play(day, votes({ p1: 4 }));
+        const revote = play(defense, CONTINUE);
+        const dusk = play(revote, votes({ p1: 5 }));
+        const noQuorumDusk = play(day, votes({ p1: 1 }));
         const night2 = play(dusk, CONTINUE);
-        const townWinsAtDusk = play(night2, kill('p5'), save('p5'), check('p2'), CONTINUE, votes({ p2: 3 }));
+        const townWinsAtDusk = play(night2, kill('p5'), save('p5'), check('p3'), END, CONTINUE, votes({ p2: 4 }), CONTINUE, votes({ p2: 5 }));
         const ended = play(townWinsAtDusk, CONTINUE);
         const cases = [
             ['night', night],
             ['night', play(night, kill('p5'))],
             ['night', play(night, kill('p5'), save('p5'))],
+            ['night', ready],
             ['morning', morning],
             ['day', day],
+            ['defense', defense],
+            ['revote', revote],
             ['dusk', dusk],
+            ['dusk', noQuorumDusk],
             ['night', night2],
             ['dusk', townWinsAtDusk],
             ['ended', ended]
@@ -68,8 +76,8 @@ describe('loadSavedGame: a good save', () => {
     });
 
     it('the label that was saved does not decide the screen: a stale one is replaced by the engine\'s own phase', () => {
-        const day = play(eightGodfather(), kill('p5'), save('p6'), check('p1'), CONTINUE);
-        for (const label of ['night', 'morning', 'dusk', 'ended']) {
+        const day = play(eightGodfather(), kill('p5'), save('p6'), check('p1'), END, CONTINUE);
+        for (const label of ['night', 'morning', 'defense', 'revote', 'dusk', 'ended']) {
             store(day, { phase: label });
             assert.equal(saved.loadSavedGame().phase, 'day', label);
         }
@@ -85,8 +93,8 @@ describe('loadSavedGame: a good save', () => {
         }
     });
 
-    it('the phases a game can come back to are the reveal and the five phases of the engine', () => {
-        assert.deepEqual([...saved.RESUMABLE_PHASES], ['reveal', 'night', 'morning', 'day', 'dusk', 'ended']);
+    it('the phases a game can come back to are the reveal and the seven phases of the engine', () => {
+        assert.deepEqual([...saved.RESUMABLE_PHASES], ['reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']);
     });
 });
 

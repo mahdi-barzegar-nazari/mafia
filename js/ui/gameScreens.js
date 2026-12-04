@@ -1,5 +1,6 @@
 /**
- * The five game screens (night, morning, day, dusk, ended), drawn from the engine's state of `gameState.game`.
+ * The seven game screens (night, morning, day, defense, revote, dusk, ended), drawn from the engine's state of
+ * `gameState.game`.
  * Nothing here is stored: a screen is a function of the game and of the few toggles in `session`, so a reload,
  * an undo or a resume always lands on what the engine says.
  *
@@ -7,7 +8,9 @@
  *   - a text comes from the catalog; a player's name inside a sentence goes through `isolate()`;
  *   - a secret is in the page only while it is asked for: the moderator notes and the roles are built when their
  *     toggle is on and TAKEN OUT of the page (not just hidden) when it is off;
- *   - the night screen shows nothing about who was chosen: a finished step is only marked "done";
+ *   - the night screen shows nothing about who was chosen: a finished step is only marked "done". The one exception
+ *     is the detective's answer, shown (to the moderator, the table's eyes are closed) from the moment it is recorded
+ *     until the night ends, and TAKEN OUT of the page with the night;
  *   - the lists (targets, votes) are updated in place while the same screen stays up, so a button that was just
  *     pressed keeps the keyboard focus.
  */
@@ -19,8 +22,8 @@ import { formatNumber, isolate, t, tn } from '../i18n/index.js';
 import { renderChrome } from './gameChrome.js';
 import { STEP_STATUS, isOfferedTarget, nightModel } from './nightModel.js';
 import { duskOutcome, moderatorNotes, morningOutcome, winnerOutcome } from './outcomes.js';
-import { duskText, morningText, noteText, winnerText } from './outcomeTexts.js';
-import { voteModel } from './voteModel.js';
+import { detectiveAnswerText, duskText, morningText, noteText, winnerText } from './outcomeTexts.js';
+import { defenseModel, voteModel } from './voteModel.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -45,6 +48,8 @@ const HEADING_KEYS = Object.freeze({
     night: 'game.heading.night',
     morning: 'game.heading.morning',
     day: 'game.heading.day',
+    defense: 'game.heading.defense',
+    revote: 'game.heading.revote',
     dusk: 'game.heading.dusk',
     ended: 'game.heading.ended'
 });
@@ -100,19 +105,40 @@ function targetItem(target) {
     return li;
 }
 
+/** The detective's answer in plain words, for the moderator only: who was checked and whether that player is mafia. */
+function drawDetectiveAnswer(detective) {
+    const box = byId('night-detective');
+    const answer = byId('night-detective-answer');
+    box.classList.toggle('hidden', detective === null);
+    // No answer means no text at all: the sentence is built only while there is one to show.
+    answer.textContent = detectiveAnswerText(detective);
+}
+
 function drawNight(state) {
     const model = nightModel(state);
     const steps = byId('night-steps');
     const panel = byId('night-current');
+    const ready = byId('night-ready');
     if (!model) {
         steps.replaceChildren();
         panel.classList.add('hidden');
+        ready.classList.add('hidden');
+        drawDetectiveAnswer(null);
         return;
     }
     steps.replaceChildren(...model.items.map(stepItem));
+    drawDetectiveAnswer(model.detective);
+    // Every required step is recorded: the night waits for the moderator (and, as for a role nobody is alive for,
+    // the pause line of such a role is already in the list above).
+    ready.classList.toggle('hidden', !model.readyToEnd);
     const { current } = model;
     panel.classList.toggle('hidden', current === null);
-    if (!current) return;
+    if (!current) {
+        // No step to play: nothing of the last one is needed any more, so it leaves the page (the names of its list, its
+        // instruction, and above all the "Confirm: {name}" of the last pick, which would name a target the screen must not).
+        clearCurrentStep();
+        return;
+    }
 
     byId('night-instruction').textContent = t(instructionKey(current));
     byId('night-doctor-note').classList.toggle('hidden', !current.doctorCannotPickSelf);
@@ -161,13 +187,17 @@ function drawMorning(state) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Day: the vote
+// Day and revote: the votes; defense: who speaks
 // ---------------------------------------------------------------------------------------------------
 
 function voteItem(row) {
     const li = element('li', 'vote-row');
     li.dataset.id = row.id;
-    li.appendChild(element('strong', 'vote-name', row.name));
+    const who = element('div', 'vote-who');
+    who.appendChild(element('strong', 'vote-name', row.name));
+    // The mark of a candidate who has reached the quorum; it is in the row all the time and shown from the quorum up.
+    who.appendChild(element('span', 'vote-reached hidden', t('vote.reached')));
+    li.appendChild(who);
     const stepper = element('div', 'stepper');
     const minus = element('button', 'btn btn-ghost stepper-btn stepper-minus');
     minus.setAttribute('type', 'button');
@@ -185,28 +215,55 @@ function voteItem(row) {
     return li;
 }
 
-function drawDay(state) {
+/** The first vote (screen `day`) or the second (screen `revote`): the same rows, each from 0 to alive - 1. */
+function drawVote(state, listId, quorumId) {
     const model = voteModel(state, session.voteCounts);
-    const list = byId('vote-list');
+    const list = byId(listId);
     if (!model) {
         list.replaceChildren();
         return;
     }
-    // Rebuilt only for a different set of living players; a press changes the number and the two disabled states in place.
-    const signature = `${state.round}|${model.rows.map((row) => `${row.id}:${row.name}`).join('\n')}`;
+    // Rebuilt only for a different set of candidates; a press changes the number, the mark and the two disabled states in place.
+    const signature = `${state.round}|${model.stage}|${model.rows.map((row) => `${row.id}:${row.name}`).join('\n')}`;
     if (list.dataset.signature !== signature) {
         list.replaceChildren(...model.rows.map(voteItem));
         list.dataset.signature = signature;
     }
     kids(list).forEach((li, index) => {
         const row = model.rows[index];
-        const [, stepper] = kids(li);
+        const [who, stepper] = kids(li);
+        const [, reached] = kids(who);
         const [minus, count, plus] = kids(stepper);
         count.textContent = formatNumber(row.count);
         minus.disabled = !row.canMinus;
         plus.disabled = !row.canPlus;
+        reached.classList.toggle('hidden', !row.reached);
+        li.classList.toggle('is-reached', row.reached);
     });
-    byId('day-counter').textContent = tn('day.counter', model.max, { used: formatNumber(model.used) });
+    byId(quorumId).textContent = t('day.quorum', { n: formatNumber(model.quorum) });
+}
+
+function drawDay(state) {
+    drawVote(state, 'vote-list', 'day-quorum');
+}
+
+function drawRevote(state) {
+    drawVote(state, 'revote-list', 'revote-quorum');
+}
+
+function defenderItem(defender, index) {
+    const li = element('li', 'defender-item');
+    li.dataset.id = defender.id;
+    li.appendChild(element('span', 'defender-order', formatNumber(index + 1)));
+    li.appendChild(element('strong', 'defender-name', defender.name));
+    li.appendChild(element('span', 'defender-votes', tn('defense.votes', defender.votes)));
+    return li;
+}
+
+/** The defenders in the order they speak, each with the votes the first vote gave. */
+function drawDefense(state) {
+    const model = defenseModel(state);
+    byId('defense-list').replaceChildren(...(model ? model.defenders.map(defenderItem) : []));
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -222,8 +279,8 @@ function drawEnded(state) {
 }
 
 /** Empty the night screen: no step, no name, no pick (and forget which list it was, so the next one is built fresh). */
-function clearNight() {
-    byId('night-steps').replaceChildren();
+/** The part of the night screen that belongs to the step being played: its list, note, instruction and confirm button. */
+function clearCurrentStep() {
     byId('night-targets').replaceChildren();
     delete byId('night-targets').dataset.signature;
     byId('night-doctor-note').textContent = '';
@@ -234,9 +291,25 @@ function clearNight() {
     confirm.textContent = '';
 }
 
+function clearNight() {
+    byId('night-steps').replaceChildren();
+    clearCurrentStep();
+    byId('night-ready').classList.add('hidden');
+    drawDetectiveAnswer(null);
+}
+
 function clearVote() {
     byId('vote-list').replaceChildren();
     delete byId('vote-list').dataset.signature;
+}
+
+function clearRevote() {
+    byId('revote-list').replaceChildren();
+    delete byId('revote-list').dataset.signature;
+}
+
+function clearDefense() {
+    byId('defense-list').replaceChildren();
 }
 
 function clearNotes() {
@@ -251,6 +324,8 @@ function clearNotes() {
 function clearScreensExcept(phase) {
     if (phase !== 'night') clearNight();
     if (phase !== 'day') clearVote();
+    if (phase !== 'defense') clearDefense();
+    if (phase !== 'revote') clearRevote();
     if (phase !== 'morning') clearNotes();
 }
 
@@ -262,17 +337,26 @@ export function clearGameDom() {
     clearScreensExcept(null);
     byId('players-list').replaceChildren();
     byId('rules-list').replaceChildren();
-    for (const id of ['morning-announcement', 'dusk-result', 'ended-winner', 'day-counter', 'game-live']) byId(id).textContent = '';
+    for (const id of ['morning-announcement', 'dusk-result', 'ended-winner', 'day-quorum', 'revote-quorum', 'game-live']) byId(id).textContent = '';
 }
 
-const DRAWERS = Object.freeze({ night: drawNight, morning: drawMorning, day: drawDay, dusk: drawDusk, ended: drawEnded });
+const DRAWERS = Object.freeze({
+    night: drawNight,
+    morning: drawMorning,
+    day: drawDay,
+    defense: drawDefense,
+    revote: drawRevote,
+    dusk: drawDusk,
+    ended: drawEnded
+});
 
 /** The one polite live line for a screen: the phase and, at night, the current step. Never a role or a secret. */
 function liveText(state, heading) {
     if (state.phase === 'night') {
         const model = nightModel(state);
         const step = model && model.current ? t(STEP_NAME_KEYS[model.current.step]) : '';
-        return step ? t('game.live.night', { heading, step }) : heading;
+        if (step) return t('game.live.night', { heading, step });
+        return model && model.readyToEnd ? t('game.live.nightReady', { heading }) : heading;
     }
     if (state.phase === 'ended') {
         const winner = winnerText(winnerOutcome(state));
@@ -295,5 +379,7 @@ export function renderGame() {
     clearScreensExcept(gameState.phase);
     draw(state);
     renderChrome(state);
-    return { key: `${state.phase}:${state.round}:${state.step ?? ''}`, live: liveText(state, heading) };
+    // A night that waits only for the button has no step; it still counts as a new place on the screen ('ready').
+    const place = state.step ?? (state.readyToEnd ? 'ready' : '');
+    return { key: `${state.phase}:${state.round}:${place}`, live: liveText(state, heading) };
 }

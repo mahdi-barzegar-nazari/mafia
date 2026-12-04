@@ -556,7 +556,7 @@ select.input-control { min-height: 44px; }
 .reveal-card-does { color: var(--text-primary); font-size: 0.98rem; }
 .reveal-card-team { color: var(--text-primary); background: color-mix(in srgb, var(--brand-rose) 14%, transparent); border: 1px solid color-mix(in srgb, var(--brand-rose) 45%, transparent); border-radius: 14px; padding: 10px 12px; overflow-wrap: anywhere; }
 
-/* ---- Game screens (night, morning, day, dusk, ended) and the chrome below them ----
+/* ---- Game screens (night, morning, day, defense, revote, dusk, ended) and the chrome below them ----
    Every colour is a theme token (or a mix of two); every offset is logical, so the screens read the same in both
    directions. A name is user text in either script: it sits in its own <strong>/<span> that isolates it (see
    .name-input, strong above) and wraps anywhere, so a 24-letter name never pushes the phone sideways. */
@@ -591,22 +591,36 @@ select.input-control { min-height: 44px; }
 .night-target[aria-pressed="true"] { border-color: var(--brand-primary); background: color-mix(in srgb, var(--brand-primary) 22%, var(--surface-input)); color: var(--text-primary); }
 .night-target[aria-pressed="true"]::after { content: "\2713"; border-color: var(--brand-primary); background: var(--brand-primary); color: var(--bg-body); }
 .night-confirm { margin-top: 16px; min-height: 52px; overflow-wrap: anywhere; }
+/* The detective's answer: for the moderator only, on screen from the check until the night ends (the table's eyes are closed). */
+.detective-box { text-align: start; margin: 10px 0 6px; padding: 10px 14px; background: color-mix(in srgb, var(--brand-amber) 12%, var(--surface-input)); border: 1px dashed var(--brand-amber); border-radius: 14px; }
+.detective-title { margin: 0 0 4px; color: var(--brand-amber); font-size: 0.8rem; font-weight: 800; }
+.detective-answer { margin: 0 0 4px; color: var(--text-primary); font-size: 1.15rem; font-weight: 800; line-height: 1.6; overflow-wrap: anywhere; }
 
 /* Morning: the moderator notes are a closed box until asked for. */
 .notes-box { text-align: start; background: var(--surface-input); border: 1px solid var(--border-glow); border-radius: 14px; padding: 8px 14px; margin-top: 10px; }
 .notes-list { list-style: none; padding: 0; margin: 0; }
 .notes-list li { color: var(--text-primary); font-size: 0.9rem; line-height: 1.7; padding-block: 5px; overflow-wrap: anywhere; }
 
-/* Day: one row per living player, a minus, the count and a plus. */
+/* Day and second vote: one row per candidate (every living player, or only the defenders), a minus, the count and a
+   plus; a row that has reached the quorum is marked. Then the defense: the defenders in the order they speak. */
 .vote-counter { color: var(--text-primary); font-weight: 700; margin-bottom: 8px; }
 .vote-list { list-style: none; padding: 0; margin: 0 0 8px; }
 .vote-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 4px; padding-inline: 14px 8px; margin-bottom: 6px; background: var(--surface-input); border: 1px solid var(--border-glow); border-radius: 14px; }
+.vote-row.is-reached { border-color: var(--brand-emerald); background: color-mix(in srgb, var(--brand-emerald) 12%, var(--surface-input)); }
+.vote-who { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .vote-name { min-width: 0; overflow-wrap: anywhere; font-weight: 700; font-size: 0.95rem; }
+.vote-reached { color: var(--brand-emerald); font-size: 0.75rem; font-weight: 700; }
+.vote-reached::before { content: "\2713\00A0"; }
 .stepper { display: flex; align-items: center; gap: 4px; flex: none; }
 .stepper-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border-radius: 12px; font-size: 1.4rem; line-height: 1; }
 .stepper-minus::before { content: "\2212"; }
 .stepper-plus::before { content: "+"; }
 .stepper-count { min-width: 2.2ch; text-align: center; font-weight: 800; font-size: 1.1rem; }
+.defense-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.defender-item { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 14px; margin-bottom: 6px; background: var(--surface-input); border: 1px solid var(--border-glow); border-radius: 14px; }
+.defender-order { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 2px solid var(--brand-primary); border-radius: 50%; color: var(--brand-primary); font-size: 0.85rem; font-weight: 800; }
+.defender-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 700; font-size: 0.95rem; }
+.defender-votes { flex: none; color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }
 
 /* The chrome: the players panel, then the two quiet buttons. */
 .game-chrome { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border-glow); }

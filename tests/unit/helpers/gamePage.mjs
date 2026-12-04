@@ -6,26 +6,35 @@
  */
 import { FakeElement } from './fakeEnv.mjs';
 
-export const PHASES = ['welcome', 'setup', 'reveal', 'night', 'morning', 'day', 'dusk', 'ended'];
+export const PHASES = ['welcome', 'setup', 'reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended'];
 
 /** Every element of the game screens and their chrome that the renderer reads or writes by id. */
 export const GAME_IDS = [
     'game-live',
-    ...['night', 'morning', 'day', 'dusk', 'ended'].map((phase) => `title-${phase}`),
+    ...['night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended'].map((phase) => `title-${phase}`),
     'night-steps',
     'night-current',
     'night-instruction',
     'night-doctor-note',
     'night-targets',
     'btn-night-confirm',
+    'night-detective',
+    'night-detective-answer',
+    'night-ready',
+    'btn-night-end',
     'morning-announcement',
     'btn-morning-continue',
     'btn-morning-notes',
     'morning-notes',
     'morning-notes-list',
-    'day-counter',
+    'day-quorum',
     'vote-list',
     'btn-vote-close',
+    'defense-list',
+    'btn-defense-continue',
+    'revote-quorum',
+    'revote-list',
+    'btn-revote-close',
     'dusk-result',
     'btn-dusk-continue',
     'ended-winner',
@@ -53,7 +62,7 @@ export function buildPage(env) {
         return el;
     });
     env.stubQuery('.screen-view', screens);
-    for (const id of ['reveal-gate', 'reveal-card', 'game-chrome', 'night-current', 'morning-notes']) byId(id).classList.add('hidden');
+    for (const id of ['reveal-gate', 'reveal-card', 'game-chrome', 'night-current', 'night-ready', 'night-detective', 'morning-notes']) byId(id).classList.add('hidden');
     byId('btn-resume-game').classList.add('hidden');
     for (const id of ['confirm-modal', 'info-modal']) {
         const modal = byId(id);
@@ -67,6 +76,7 @@ export function buildPage(env) {
     byId('setup-doctor-save').value = 'once';
     byId('setup-godfather').checked = false;
     byId('setup-reveal-death').checked = true;
+    byId('setup-defense').checked = true;
     document.body = new FakeElement('body', 'body');
     document.documentElement = { lang: 'fa', dir: 'rtl', classList: { remove() {} } };
 }

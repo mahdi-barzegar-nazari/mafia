@@ -1,6 +1,6 @@
 # Game rules (the engine)
 
-This is the rules engine exactly as `js/game/` and `js/data/` implement it. It is pure: no DOM, no storage, no timers, no clock, no `Math.random` (the only randomness is a function you pass in). It produces ids, roles, booleans and **error codes, never text to show**. It is not wired into the app yet (step 3 adds the screens that use it).
+This is the rules engine exactly as `js/game/` and `js/data/` implement it. It is pure: no DOM, no storage, no timers, no clock, no `Math.random` (the only randomness is a function you pass in). It produces ids, roles, booleans and **error codes, never text to show**. The screens (`js/ui/`) draw it and the action handler (`js/app/actions.js`) feeds it; this file is the reference for what it does.
 
 One human, the moderator (**راوی**), holds the phone and runs the game for the players. The engine does the bookkeeping the moderator would otherwise do in their head: who is alive, what happened in the night, what a vote decides, who has won, and how to take a mistake back.
 
@@ -15,8 +15,13 @@ One human, the moderator (**راوی**), holds the phone and runs the game for t
 | citizen | شهروند | a town player with no special power |
 | moderator | راوی | the person who runs the game |
 | night | شب | the phase in which the mafia, doctor and detective act |
+| end the night | پایان شب | the moderator's explicit move that resolves the night (`END_NIGHT`) |
 | day | روز | the phase of discussion that ends in the vote |
 | vote | رأی‌گیری | the day's ballot that can eliminate one player |
+| second vote | رأی‌گیری دوم | the vote among the defenders only, after the defense |
+| quorum | حد نصاب | the votes a player needs to count: half of the living players, rounded up |
+| defense | دفاع | a player who reached the quorum speaks for himself before the second vote |
+| defender | مدافع | a player who defends himself |
 | eliminated | حذف‌شده | out of the game, by the night kill or by the vote |
 
 (`js/i18n/en.js` carries the same glossary in Latin letters, because `tests/unit/i18n-en.test.mjs` allows no Persian character in that file.)
@@ -51,27 +56,30 @@ With the godfather option the team keeps its size: one of its slots is the godfa
 
 ## Options (`rules`)
 
-`DEFAULT_RULES` and `normalizeRules(input)` are in `js/game/rules.js`. `normalizeRules` accepts anything: unknown keys are ignored, an invalid or missing value becomes the default, only own properties are read, and the result is always a fresh object with exactly these three keys.
+`DEFAULT_RULES` and `normalizeRules(input)` are in `js/game/rules.js`. `normalizeRules` accepts anything: unknown keys are ignored, an invalid or missing value becomes the default, only own properties are read, and the result is always a fresh object with exactly these four keys.
 
 | Option | Values | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `doctorSelfSave` | `'never'` \| `'once'` \| `'always'` | `'once'` | May the doctor save himself? `'once'` is once per game: the first self-save sets `doctorSelfSaveUsed`, a second one is refused. |
 | `godfather` | boolean | `false` | One mafia slot becomes the godfather. Only with 6 or more players. |
 | `revealRoleOnDeath` | boolean | `true` | Whether an announcement names the role of the dead. Applies to night deaths and vote eliminations alike. |
+| `defense` | boolean | `true` | "Defense before elimination". On: everyone who reaches the quorum in the first vote defends himself and the defenders are voted on again. Off: one candidate alone at the top (with the quorum) is eliminated at once, and only a tie at the top goes to a defense and a second vote. |
 
 ## Fixed behaviour (no options)
 
-- A tied vote eliminates nobody.
+- **Only one player ever leaves per day**, by the night kill (unless saved) or by the day's voting: never two by the vote.
 - **Night 1 is a normal night:** every night role acts, and the state lists the mafia team's ids from the start.
 - The mafia team kills with **one target per night**, however many of them are alive. Who on the team chose it is not recorded.
-- A mafia-team member is a legal kill target (the team may kill one of its own).
-- There is no round limit. A stalemate (a save, then a tied vote, every round) is possible; the game just goes on and the moderator decides when to stop.
+- **The mafia never kills one of its own:** the kill target must be a living player who is not on the mafia team (no `mafia`, no `godfather`). A mafia-team member can leave the game only by the vote.
+- **The night does not end by itself.** After the last required step the night waits for the moderator's `END_NIGHT`.
+- The quorum, the defense and the second vote decide who leaves by the vote (see "The vote"). Nobody reaching the quorum, a shared top count after the defense, or a top count below the quorum eliminates nobody.
+- There is no round limit. A stalemate (a save, then a vote that eliminates nobody, every round) is possible; the game just goes on and the moderator decides when to stop.
 
 ## The model: a game is its setup plus its actions
 
 ```js
 game = {
-  version: GAME_SAVE_VERSION,                           // 1
+  version: GAME_SAVE_VERSION,                           // 2
   setup: { players: [{ id, name, role }], rules },      // ids p1..pN, names trimmed, rules normalised
   actions: [ { type, ... }, ... ]                       // only actions that were accepted
 }
@@ -99,17 +107,18 @@ deserializeGame(text)                            -> { ok: true, game } | { ok: f
 
 | Field | Meaning |
 | :--- | :--- |
-| `phase` | `'night'`, `'morning'`, `'day'`, `'dusk'` or `'ended'` |
+| `phase` | `'night'`, `'morning'`, `'day'`, `'defense'`, `'revote'`, `'dusk'` or `'ended'` |
 | `round` | 1-based; goes up when a new night begins |
 | `players` | `[{ id, name, role, alive }]` |
 | `rules` | the normalised rules |
 | `mafiaTeamIds` | ids of every mafia-team member, alive or dead, from the start |
 | `step` | the night step to play now (`'mafia'`, `'doctor'`, `'detective'`), else `null` |
+| `readyToEnd` | `true` only in `night` when every required step is recorded: `step` is `null` and only `END_NIGHT` is left; else `false` |
 | `steps` | for the night of `round`: `[{ step, alive, required, skippable, done }]`, always three entries |
-| `inputs` | `{ mafia, doctor, detective }` of that night: `null` or `{ target }` (the detective's also has `isMafia`) |
-| `announcement` | `{ deaths: [{ id, role? }], nobodyDied }` in `morning`, `dusk` and `ended`; otherwise `null`. `role` is present only with `revealRoleOnDeath`. |
+| `inputs` | `{ mafia, doctor, detective }` of that night: `null` or `{ target }` (the detective's also has `isMafia`). **The detective's answer is readable here as soon as `DETECTIVE_CHECK` is recorded**: `inputs.detective = { target, isMafia }`, the godfather reading `isMafia: false`. |
+| `announcement` | in `morning` (and in `ended` after a night): `{ deaths: [{ id, role? }], nobodyDied }`. In `dusk` (and in `ended` after a vote) the same two fields plus `outcome`, `quorum`, `firstTally`, `defenders`, `secondTally` and `eliminated` (see "The vote"). Otherwise `null`. `role` is present only with `revealRoleOnDeath`. |
 | `savedByDoctor` | **moderator only**: true when the doctor's save cancelled that night's kill. Never part of `announcement`. |
-| `vote` | `{ tally, eliminated, tie }` in `dusk` (and in `ended` when the game ended after a vote), else `null` |
+| `vote` | `null` at night and in the morning. From the day on, the vote of that day: `{ quorum, first, defenders, second, outcome, eliminated }`. `quorum` is fixed when the day opens; `first` and `second` are the tallies (`null` until cast); `defenders` is `[]` until a defense is needed; `outcome` and `eliminated` are `null` until the dusk. It stays in `ended` after a vote. |
 | `winner` | `'mafia'`, `'town'` or `null`; set as soon as the win condition holds (in `morning` or `dusk`) |
 | `doctorSelfSaveUsed` | the once-only self-save has been used |
 
@@ -118,22 +127,26 @@ deserializeGame(text)                            -> { ok: true, game } | { ok: f
 ## Phases
 
 ```text
-night -> morning -> day -> dusk -> night (round + 1)
-            |                |
-            +---> ended <----+      (CONTINUE when `winner` is set)
+night --END_NIGHT--> morning --CONTINUE--> day --CAST_VOTES--> dusk --CONTINUE--> night (round + 1)
+                                            |                    ^
+                                            +--> defense --CONTINUE--> revote --CAST_VOTES--+
+                                         (somebody reached the quorum, and defense is on,
+                                          or a tie at the top with defense off)
+morning / dusk --CONTINUE--> ended                          (when `winner` is set)
 ```
 
-`morning` shows what the night did; `dusk` shows what the vote did. In both, if `winner` is already set, `CONTINUE` ends the game instead of going on (so a night that decides the game has a morning, but no day).
+`night` waits (ready to end) after its last required step; only `END_NIGHT` resolves it. `morning` shows what the night did; `dusk` shows what the day's voting did. In both, if `winner` is already set, `CONTINUE` ends the game instead of going on (so a night that decides the game has a morning, but no day). `defense` and `revote` exist only between a first vote that needs a defense and the dusk.
 
 ## Actions
 
 | Action | Phase | Effect |
 | :--- | :--- | :--- |
-| `{ type: 'MAFIA_KILL', target }` | night | the mafia team's one target: any alive player, a mafia member included |
+| `{ type: 'MAFIA_KILL', target }` | night | the mafia team's one target: an alive player who is **not** on the mafia team (`TARGET_IS_MAFIA` otherwise) |
 | `{ type: 'DOCTOR_SAVE', target }` | night | alive doctor only; alive target; himself only as `doctorSelfSave` allows |
 | `{ type: 'DETECTIVE_CHECK', target }` | night | alive detective only; alive target other than himself; records `isMafia` (true only for the role `mafia`) |
-| `{ type: 'CONTINUE' }` | morning, dusk | morning to day (or ended); dusk to the next night (or ended) |
-| `{ type: 'CAST_VOTES', tally }` | day | see "The vote" |
+| `{ type: 'END_NIGHT' }` | night, only when `readyToEnd` | resolves the night: the kill target dies unless saved, the announcement is made, the win check runs, the phase becomes `morning` (`NIGHT_NOT_READY` before every required step is recorded) |
+| `{ type: 'CONTINUE' }` | morning, defense, dusk | morning to day (or ended); defense to revote (the speeches happen outside the app); dusk to the next night (or ended) |
+| `{ type: 'CAST_VOTES', tally }` | day, revote | the first vote and the second vote, see "The vote" |
 
 An action is stored in its normal form (only its known fields), so an extra field in a call is dropped.
 
@@ -142,23 +155,58 @@ An action is stored in its normal form (only its known fields), so an extra fiel
 The steps run in order: **mafia team (one step), doctor, detective.**
 
 - A step is **required** while someone of its role is alive. The mafia step is required while any mafia-team member lives. A step whose role is all dead is **not required**: it is still listed, with `alive: false`, `required: false`, `skippable: true` (so the UI can fake the call and keep the night the same length), and it accepts no action. `step` moves past it.
-- When the last required step is recorded the night **resolves in the derived state**, with no extra action: the kill target dies unless it is the player the doctor saved. The phase becomes `morning`.
+- When the last required step is recorded the night is **ready to end**: the phase is still `night`, `step` is `null` and `readyToEnd` is `true`. Only `END_NIGHT` goes on: the kill target dies unless it is the player the doctor saved, and the phase becomes `morning`. Any other night action in that state is `STEP_ALREADY_DONE` (or `WRONG_STEP` for a step nobody is alive for); `CONTINUE` and `CAST_VOTES` are `WRONG_PHASE`. A night whose last role is dead is ready to end right after the last living step (the moderator still pauses as if calling the dead role).
+- `undo` of `END_NIGHT` returns to the ready-to-end night (nobody dead, no announcement).
+- The detective's answer is in `inputs.detective` from the moment `DETECTIVE_CHECK` is recorded; the night screen shows it to the moderator until the night ends.
 - The announcement is `{ deaths, nobodyDied }`. A saved night announces `{ deaths: [], nobodyDied: true }`, the same as a night with no kill, so the table cannot tell a save from nothing. `savedByDoctor` is the moderator's separate field.
 - The detective's result is `isMafia: true` only for `mafia`; the godfather and everyone else read `false`.
 - The doctor's self-save: `'never'` refuses it, `'once'` accepts the first (it sets `doctorSelfSaveUsed`; `undo` frees it again because the state is replayed), `'always'` accepts every night and never marks it.
 
 ## The vote
 
-`CAST_VOTES { tally }` in `day`. `tally` is a plain object `{ playerId: count }`:
+**Quorum.** `quorum = ceil(alive / 2)`, with `alive` counted when the day opens (8 alive: 4; 7 alive: 4; 3 alive: 2). It is fixed in `state.vote.quorum` for the whole day (nobody dies between the first and the second vote, so the second vote uses the same number). `quorumFor(alive)` in `js/game/vote.js` (re-exported by `engine.js`) is the rule on its own.
 
-- only **alive** players as keys, each count a non-negative whole number, and the **total at most the number of alive players**; anything else is `INVALID_TALLY` (a dead or unknown id, a negative or fractional count, a string or `NaN`, an array, `null`, a total that is too big, a non-plain object);
-- the player with the **unique highest count** is eliminated;
-- a shared highest count above zero is a **tie** (`tie: true`), and an empty or all-zero tally is not a tie; both eliminate nobody;
-- the phase becomes `dusk`; the announcement has the same shape as the night's (`{ deaths: [one or none], nobodyDied }`), and `vote` holds `{ tally, eliminated, tie }`. The stored tally is in player order, with plain zeros.
+**The tally.** `CAST_VOTES { tally }` in `day` (the first vote) or `revote` (the second). `tally` is a plain object `{ playerId: votes }`:
+
+- keys are **alive** candidates: every alive player in the first vote, **only the defenders** in the second (any other key is `INVALID_TALLY`);
+- every voter may vote for several people, so there is **no limit on the total**; each candidate's votes are a whole number from **0 to `alive - 1`** (nobody votes for himself). A negative, fractional, non-number, `NaN` or larger count is `INVALID_TALLY`, and so is a dead or unknown id, an array, `null`, a non-plain object;
+- the stored tally is in player order, with plain zeros, and only the candidates that were given. A candidate that is not named has 0 votes.
+
+**The first vote** (`day`). The candidates with `votes >= quorum` are "reaching the quorum".
+
+| Case | Result |
+| :--- | :--- |
+| none reaches the quorum | phase `dusk`, outcome `noQuorum`; nobody is eliminated, no defense, no second vote |
+| `defense` on, at least one reaches | nobody is eliminated yet; phase `defense`; `vote.defenders` = every candidate reaching the quorum, **most votes first, then in player order** |
+| `defense` off, one candidate alone has the highest count among those reaching | eliminated at once: phase `dusk`, outcome `eliminated` |
+| `defense` off, two or more share that highest count | phase `defense` with just those tied candidates as defenders (in player order) |
+
+**The defense** (`defense`). `CONTINUE` moves to `revote`. The defense speeches happen at the table, outside the app.
+
+**The second vote** (`revote`). The tally holds only the defenders; the limits and the quorum are the same.
+
+| Case (checked in this order) | Result |
+| :--- | :--- |
+| the highest count is below the quorum (even if shared, even all zero) | phase `dusk`, outcome `belowQuorumAfterDefense`; everybody stays |
+| the highest count (at or above the quorum) is shared by two or more defenders | phase `dusk`, outcome `tieAfterDefense`; everybody stays |
+| one defender alone holds the highest count, at or above the quorum | eliminated: phase `dusk`, outcome `eliminated` |
+
+(When the highest count is both shared and below the quorum, the outcome is `belowQuorumAfterDefense`: no count could have won, so the quorum is the reason. The prompt that specified the rules did not say which comes first; this order is a choice.)
+
+**Only one player ever leaves per day.** After any elimination the win check of "Winning" runs. In `dusk` the phase is `dusk` with `winner` set when the vote decided the game.
+
+**The announcement of the dusk** is `{ deaths, nobodyDied, outcome, quorum, firstTally, defenders, secondTally, eliminated }`:
+
+- `deaths` and `nobodyDied` have the same shape as the night's (one death or none);
+- `outcome` is `'eliminated'`, `'noQuorum'`, `'tieAfterDefense'` or `'belowQuorumAfterDefense'`; `quorum` is the day's quorum;
+- `firstTally` is the first tally; `defenders` is `[]` when there was no defense; `secondTally` is `null` when there was no second vote;
+- `eliminated` is `{ id, role? }` (the role only with `revealRoleOnDeath`) or `null`; it equals the single entry of `deaths`.
+
+`state.vote` holds the same facts with ids only: `{ quorum, first, defenders, second, outcome, eliminated: id | null }`.
 
 ## Winning
 
-Checked after the night resolves and after the vote:
+Checked after the night resolves (`END_NIGHT`) and after any elimination by the vote:
 
 1. **The town wins if no mafia-team member is alive.** This is checked first.
 2. **The mafia wins if the alive mafia team is at least as many as the alive others** (equal counts are a mafia win).
@@ -168,7 +216,7 @@ Checked after the night resolves and after the vote:
 
 ## Undo
 
-`undo(game)` removes the last action: `NOTHING_TO_UNDO` if there is none. It works in every phase, `ended` included. It is exact because the state is derived by replay: dropping an action and deriving again gives the very state that existed before it (a self-save is un-marked, a death is un-done, a vote is un-cast). Undoing every action gives a game deep-equal to the one `createGame` returned. A refused action is never recorded, so there is nothing to undo for it.
+`undo(game)` removes the last action: `NOTHING_TO_UNDO` if there is none. It works in every phase, `ended` included. It is exact because the state is derived by replay: dropping an action and deriving again gives the very state that existed before it (a self-save is un-marked, a death is un-done, a vote is un-cast). Undoing every action gives a game deep-equal to the one `createGame` returned. Undo works from every phase: the second vote back to the defense, the defense back to the open day, the day after `END_NIGHT` back to the ready-to-end night. A refused action is never recorded, so there is nothing to undo for it.
 
 ## Saving
 
@@ -180,16 +228,17 @@ Checked after the night resolves and after the vote:
 4. `setup` is exactly what `createGame` builds from its own names, roles and rules: legal, trimmed names, ids `p1..pN`, a role list that fits the table, rules in normal form (`INVALID_SETUP`);
 5. every action replays successfully, in order, and is stored in its normal form (`REPLAY_FAILED`).
 
-Key order inside the text does not matter. `GAME_SAVE_VERSION` is `1`; bump it when the shape of a game changes.
+Key order inside the text does not matter. `GAME_SAVE_VERSION` is `2` (version 1 had no `END_NIGHT`, no `defense` rule and the old vote); a save of another version is rejected with `UNSUPPORTED_VERSION`. Bump it when the shape of a game changes.
 
 ## Moderator view
 
 `getModeratorView(state)` (`js/game/view.js`) says what may be chosen now, as ids and flags:
 
-- `phase`, `round`, `step`;
-- `steps` (night only, else `[]`): per step `{ step, alive, required, skippable, done, current, actorIds, targetIds }`. `actorIds` are the living players who wake for the step; `targetIds` are who they may choose (the doctor without himself when self-save is not allowed, the detective without himself, and `[]` for a step nobody is alive for);
-- `vote` (day only, else `null`): `{ candidateIds, maxTotal }`;
-- `canContinue`: whether `CONTINUE` is legal (morning and dusk).
+- `phase`, `round`, `step`, `readyToEnd`;
+- `steps` (night only, else `[]`): per step `{ step, alive, required, skippable, done, current, actorIds, targetIds }`. `actorIds` are the living players who wake for the step; `targetIds` are who they may choose (the mafia: living players who are not on the mafia team; the doctor without himself when self-save is not allowed; the detective without himself; and `[]` for a step nobody is alive for);
+- `vote` (day and revote only, else `null`): `{ stage, candidateIds, quorum, maxVotes }`. `stage` is `'first'` or `'second'`; `candidateIds` are the living players (first vote) or the defenders (second); `quorum` is the votes needed; `maxVotes` is `alive - 1`;
+- `defenderIds` (defense only, else `[]`): the defenders in speaking order;
+- `canContinue`: whether `CONTINUE` is legal (morning, defense and dusk).
 
 ## Error codes
 
@@ -213,14 +262,16 @@ Stable upper-case strings; the UI maps them to text.
 | `STEP_ALREADY_DONE` | applyAction | that night step is already recorded (correct it through `undo`) |
 | `UNKNOWN_PLAYER` | applyAction | `target` is not a player id |
 | `TARGET_DEAD` | applyAction | the target is not alive |
+| `TARGET_IS_MAFIA` | applyAction | `MAFIA_KILL` on a living mafia-team member (a mafia or the godfather) |
+| `NIGHT_NOT_READY` | applyAction | `END_NIGHT` while a required step is still to be recorded |
 | `SELF_SAVE_NOT_ALLOWED` | applyAction | the doctor saving himself against `doctorSelfSave` |
 | `CANNOT_CHECK_SELF` | applyAction | the detective checking himself |
-| `INVALID_TALLY` | applyAction | the tally is not legal (see "The vote") |
+| `INVALID_TALLY` | applyAction | the tally is not legal (see "The vote"): in the second vote also a key that is not a defender |
 | `NOTHING_TO_UNDO` | undo | the game has no actions |
 | `INVALID_JSON` | deserializeGame | the text is not JSON |
 | `INVALID_SAVE` | deserializeGame | not a string, not an object, wrong keys or `actions` not an array |
-| `UNSUPPORTED_VERSION` | deserializeGame | the version is not `GAME_SAVE_VERSION` |
+| `UNSUPPORTED_VERSION` | deserializeGame | the version is not `GAME_SAVE_VERSION` (a save of version 1 is refused too) |
 | `INVALID_SETUP` | deserializeGame | the setup is not one `createGame` would build |
 | `REPLAY_FAILED` | deserializeGame | an action does not replay, or is not in its normal form |
 
-**The order of the checks in `applyAction`:** `INVALID_GAME`, `INVALID_ACTION`, `GAME_ENDED`, `WRONG_PHASE`; then for a night action the step (`STEP_ALREADY_DONE` or `WRONG_STEP`), `UNKNOWN_PLAYER`, `TARGET_DEAD`, and the self rules (`SELF_SAVE_NOT_ALLOWED`, `CANNOT_CHECK_SELF`); for a vote `INVALID_TALLY`. **In `createGame`:** `INVALID_INPUT`, `INVALID_NAMES`, `INVALID_PLAYER_COUNT`, `INVALID_NAME` (every name before any duplicate), `DUPLICATE_NAME`, `GODFATHER_NOT_ALLOWED`, then `INVALID_ROLES` or `INVALID_RANDOM`.
+**The order of the checks in `applyAction`:** `INVALID_GAME`, `INVALID_ACTION`, `GAME_ENDED`, `WRONG_PHASE`; then for a night action the step (`STEP_ALREADY_DONE` or `WRONG_STEP`), `UNKNOWN_PLAYER`, `TARGET_DEAD`, for the mafia's kill `TARGET_IS_MAFIA`, and the self rules (`SELF_SAVE_NOT_ALLOWED`, `CANNOT_CHECK_SELF`); for `END_NIGHT` `NIGHT_NOT_READY`; for a vote `INVALID_TALLY`. A dead mafia-team member as a kill target is `TARGET_DEAD`, because the life check comes before the team check. **In `createGame`:** `INVALID_INPUT`, `INVALID_NAMES`, `INVALID_PLAYER_COUNT`, `INVALID_NAME` (every name before any duplicate), `DUPLICATE_NAME`, `GODFATHER_NOT_ALLOWED`, then `INVALID_ROLES` or `INVALID_RANDOM`.

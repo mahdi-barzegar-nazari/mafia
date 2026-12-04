@@ -278,17 +278,22 @@ export function pageGoesAway(page, how) {
 // The game itself: reveal in one go, then the night and the vote through the real buttons
 // ---------------------------------------------------------------------------------------------------
 
+/** Switch a rule's visible switch (by the id of its checkbox) on or off. */
+export async function setSwitch(page, id, on) {
+    const box = page.locator(`#${id}`);
+    if ((await box.isChecked()) !== on) await page.locator(`label.switch:has(#${id})`).click();
+    assert.equal(await box.isChecked(), on);
+}
+
 /** Deal a game of `count` players from the setup form (names and options as given) and return its players, roles included. */
-export async function dealGame(page, lang, count = 8, { godfather = count >= 6, doctorSelfSave, revealRoleOnDeath } = {}) {
+export async function dealGame(page, lang, count = 8, { godfather = count >= 6, doctorSelfSave, revealRoleOnDeath, defense } = {}) {
     await goSetup(page);
     await setCount(page, count);
     await fillNames(page, makeNames(count, lang));
     await setGodfather(page, godfather);
     if (doctorSelfSave) await page.selectOption('#setup-doctor-save', doctorSelfSave);
-    if (revealRoleOnDeath !== undefined) {
-        const box = page.locator('#setup-reveal-death');
-        if ((await box.isChecked()) !== revealRoleOnDeath) await page.locator('label.switch:has(#setup-reveal-death)').click();
-    }
+    if (revealRoleOnDeath !== undefined) await setSwitch(page, 'setup-reveal-death', revealRoleOnDeath);
+    if (defense !== undefined) await setSwitch(page, 'setup-defense', defense);
     await deal(page);
     return savedPlayers(page);
 }
@@ -337,29 +342,85 @@ export async function chooseTarget(page, id) {
     await page.click('#btn-night-confirm');
 }
 
+/** True while the night waits only for the moderator: every step is recorded and the "End the night" button is up. */
+export const nightIsReady = (page) =>
+    page.evaluate(() => !document.getElementById('screen-night').classList.contains('hidden') && !document.getElementById('night-ready').classList.contains('hidden'));
+
 /**
- * Play a whole night: whichever steps come, the target is the one given for it (`{ mafia, doctor, detective }`, player
- * ids). Ends when the morning is on screen (or the night is still on, when a target was not offered: the caller's
- * failing assertion then names it).
+ * Play the steps of a night, whichever come (`targets` is `{ mafia, doctor, detective }`, player ids), and stop with the
+ * night READY TO END: the End button is up and nothing is resolved. (A target that was not offered leaves the night on
+ * its step: the caller's failing assertion then names it.)
  */
-export async function playNight(page, targets) {
+export async function playNightSteps(page, targets) {
     for (let guard = 0; guard < 4; guard++) {
         const step = await currentStep(page);
         if (!step) break;
         await chooseTarget(page, targets[step]);
         await page.waitForFunction(() => document.querySelector('#screen-night:not(.hidden)') === null || document.querySelector('#btn-night-confirm').disabled);
     }
+    await page.waitForSelector('#night-ready:not(.hidden)');
+}
+
+/** Press "End the night" and wait for the morning. */
+export async function endNight(page) {
+    await page.click('#btn-night-end');
     await page.waitForSelector('#screen-morning:not(.hidden)');
 }
 
-/** The vote: `tally` is { playerId: votes }; each vote is one tap of the plus. Closes the vote; ends on the dusk. */
+/** Play a whole night: the steps, then "End the night". Ends when the morning is on screen. */
+export async function playNight(page, targets) {
+    await playNightSteps(page, targets);
+    await endNight(page);
+}
+
+/** The quorum of the FIRST vote on screen: half of the rows (every living player), rounded up. */
+export async function quorumOnScreen(page) {
+    return Math.ceil((await page.locator('#vote-list li').count()) / 2);
+}
+
+async function pressPlus(page, list, tally) {
+    for (const [id, count] of Object.entries(tally)) {
+        for (let i = 0; i < count; i++) await page.click(`${list} li[data-id="${id}"] .stepper-plus`);
+    }
+}
+
+/**
+ * The FIRST vote: `tally` is { playerId: votes }; each vote is one tap of the plus. Closes the vote and ends on the
+ * dusk (nobody reached the quorum, or the defense is off and one player was out at once) or on the defense.
+ */
 export async function castVotes(page, tally) {
     await page.waitForSelector('#screen-day:not(.hidden)');
-    for (const [id, count] of Object.entries(tally)) {
-        for (let i = 0; i < count; i++) await page.click(`#vote-list li[data-id="${id}"] .stepper-plus`);
-    }
+    await pressPlus(page, '#vote-list', tally);
     await page.click('#btn-vote-close');
+    await page.waitForSelector('#screen-dusk:not(.hidden), #screen-defense:not(.hidden)');
+}
+
+/** The defense is over: "Go to the second vote". */
+export async function toSecondVote(page) {
+    await page.click('#btn-defense-continue');
+    await page.waitForSelector('#screen-revote:not(.hidden)');
+}
+
+/** The SECOND vote (only the defenders are in the list). Closes it and ends on the dusk. */
+export async function castSecondVotes(page, tally) {
+    await page.waitForSelector('#screen-revote:not(.hidden)');
+    await pressPlus(page, '#revote-list', tally);
+    await page.click('#btn-revote-close');
     await page.waitForSelector('#screen-dusk:not(.hidden)');
+}
+
+/**
+ * A whole day that ends with `id` out: `votes` votes for him in the first vote (the quorum by default) and, when that
+ * leads to a defense, through the defense and the same number in the second vote. Ends on the dusk.
+ */
+export async function voteOut(page, id, votes) {
+    await page.waitForSelector('#screen-day:not(.hidden)');
+    const count = votes ?? (await quorumOnScreen(page));
+    await castVotes(page, { [id]: count });
+    if ((await screenNow(page)) === 'defense') {
+        await toSecondVote(page);
+        await castSecondVotes(page, { [id]: count });
+    }
 }
 
 /** Continue from the morning to the day. */

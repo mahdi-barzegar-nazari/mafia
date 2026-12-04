@@ -1,11 +1,12 @@
 /**
  * Step 3B in a real Chromium at 360x740 against the PRODUCTION build: what surrounds the moves of a game.
  *
- *  - undo, at every phase and from the end screen all the way back to the first night; it is disabled at the start;
+ *  - undo, at every phase (the night ready to end, the defense and the second vote too) and from the end screen all the
+ *    way back to the first night; it is disabled at the start;
  *  - a reload at every phase and every step of the night restores the same screen and the same step, nothing picked;
  *  - the roles of the players panel and the moderator notes are out of the page by default, after the page goes
  *    away and after the phase changes (their texts are not in the DOM, not only invisible);
- *  - the night screen shows nothing about what was chosen;
+ *  - the night screen shows nothing about what was chosen (the detective's answer for the moderator excepted);
  *  - a double tap on "Hide and pass on" shows no second card (a real double click), and the 800 ms boundary;
  *  - the reverse: a double tap on "I am {name}" leaves the card on screen (a real double click, both languages), a
  *    later single click on "Hide and pass on" works, and the 800 ms boundary of that side;
@@ -16,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { startApp } from './helpers/app.mjs';
-import { GUARD_MS, assertFitsPhone, assertNoRoleInPage, assertNotInPage, castVotes, chooseTarget, dealGame, digits, fromDusk, handOff, idsWithRole, lookAtCard, pageGoesAway, passReveal, pick, playNight, readCard, roleName, savedRecord, savedState, say, screenNow, startGame, stepStatuses, textIn, toDay, withGame } from './helpers/game.mjs';
+import { GUARD_MS, assertFitsPhone, assertNoRoleInPage, assertNotInPage, castSecondVotes, castVotes, chooseTarget, dealGame, digits, endNight, fromDusk, handOff, idsWithRole, lookAtCard, nightIsReady, pageGoesAway, passReveal, pick, playNight, playNightSteps, quorumOnScreen, readCard, roleName, savedRecord, savedState, say, screenNow, startGame, stepStatuses, textIn, toDay, toSecondVote, voteOut, withGame } from './helpers/game.mjs';
 
 let app;
 let browser;
@@ -54,30 +55,39 @@ const actionCount = async (page) => (await savedState(page)).game.actions.length
 const pressedIds = (page) => page.evaluate(() => [...document.querySelectorAll('#night-targets button[aria-pressed="true"]')].map((b) => b.dataset.id));
 
 /**
- * The 8-player game the town wins in two rounds, as a list of steps; each step is one press of the buttons. Between the
- * steps `afterStep(k, expectedPhase)` is called with the number of actions the game now has.
+ * The 8-player game the town wins in two rounds, as a list of steps; each step is one press of the buttons and adds
+ * exactly one action to the game: three night steps, "End the night", Continue, the first vote, Continue (the defense),
+ * the second vote, Continue, and the same again.
  */
 function townGame(players) {
     const c = cast(players);
     const [a, b] = c.team;
     return [
-        // the night is three steps: after each one the game has one action more
         async (page) => chooseTarget(page, c.citizens[0]),
         async (page) => chooseTarget(page, c.citizens[1]),
         async (page) => chooseTarget(page, a),
+        async (page) => endNight(page),
         async (page) => toDay(page),
-        async (page) => castVotes(page, { [a]: 3 }),
+        async (page) => castVotes(page, { [a]: 4 }), // seven are alive: the quorum is 4, so he goes to the defense
+        async (page) => toSecondVote(page),
+        async (page) => castSecondVotes(page, { [a]: 4 }),
         async (page) => fromDusk(page),
         async (page) => chooseTarget(page, c.citizens[1]),
         async (page) => chooseTarget(page, c.citizens[2]),
         async (page) => chooseTarget(page, b),
+        async (page) => endNight(page),
         async (page) => toDay(page),
-        async (page) => castVotes(page, { [b]: 3 }),
+        async (page) => castVotes(page, { [b]: 3 }), // five are alive: the quorum is 3
+        async (page) => toSecondVote(page),
+        async (page) => castSecondVotes(page, { [b]: 3 }),
         async (page) => fromDusk(page)
-    ].map((step) => step);
+    ];
 }
-// the screen after k actions of that game
-const PHASE_AFTER = ['night', 'night', 'night', 'morning', 'day', 'dusk', 'night', 'night', 'night', 'morning', 'day', 'dusk', 'ended'];
+// the screen after k actions of that game, and the actions after which the night is ready to end
+const PHASE_AFTER = ['night', 'night', 'night', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'night', 'night', 'night', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended'];
+const READY_AFTER = new Set([3, 12]);
+const FIRST_NIGHT_ACTIONS = 3; // the steps of the second night start after 9 actions (3 + END + 5 of the day)
+const nightStart = (k) => (k >= 9 ? 9 : 0);
 
 describe('undo', () => {
     it('en: disabled at the start, then it takes the game back one move at a time, from the end screen to the first night', async () => {
@@ -104,13 +114,18 @@ describe('undo', () => {
                     await page.click('#btn-undo');
                     await where(k);
                     if (PHASE_AFTER[k] === 'night') {
-                        // k actions of the game: the first night has 0-2, the second 6-8; the steps done are those of this night
+                        // the steps done are those of this night; a night that is ready to end has all three done and none current
                         const statuses = await stepStatuses(page);
-                        assert.equal(statuses.filter((s) => s === 'done').length, k >= 6 ? k - 6 : k, `night steps after undo to ${k}`);
-                        assert.equal(statuses.filter((s) => s === 'current').length, 1);
+                        const done = Math.min(k - nightStart(k), FIRST_NIGHT_ACTIONS);
+                        assert.equal(statuses.filter((s) => s === 'done').length, done, `night steps after undo to ${k}`);
+                        assert.equal(statuses.filter((s) => s === 'current').length, READY_AFTER.has(k) ? 0 : 1);
+                        assert.equal(await nightIsReady(page), READY_AFTER.has(k), `the End button after undo to ${k}`);
                         assert.deepEqual(await pressedIds(page), [], 'nothing is picked after an undo');
                     }
-                    if (PHASE_AFTER[k] === 'day') assert.equal(await text(page, '#day-counter'), say(lang, 'day.counter.other', { used: 0, count: await page.locator('#vote-list li').count() }), 'the votes start from zero again');
+                    if (PHASE_AFTER[k] === 'day') assert.equal(await text(page, '#day-quorum'), say(lang, 'day.quorum', { n: await quorumOnScreen(page) }), 'the quorum is back, and the votes start from zero again');
+                    if (PHASE_AFTER[k] === 'day') assert.equal(await page.locator('#vote-list li .stepper-count').evaluateAll((els) => els.every((el) => el.textContent === '0')), true);
+                    if (PHASE_AFTER[k] === 'defense') assert.equal(await page.locator('#defense-list li').count(), 1);
+                    if (PHASE_AFTER[k] === 'revote') assert.equal(await page.locator('#revote-list li').count(), 1);
                 }
                 assert.equal(await screenNow(page), 'night');
                 assert.equal(await text(page, '#title-night'), say(lang, 'game.heading.night', { n: 1 }));
@@ -134,12 +149,23 @@ describe('undo', () => {
             assert.deepEqual(await stepStatuses(page), ['current', 'waiting', 'waiting']);
             assert.equal(await text(page, '#night-instruction'), say(lang, c.godfather ? 'night.do.mafia.godfather' : 'night.do.mafia.plain'), 'the mafia instruction is back');
             await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] });
+            // undo from the morning goes back to the night ready to end (nobody dead, the answer on screen), then to the last step
+            await page.click('#btn-undo');
+            assert.equal(await screenNow(page), 'night');
+            assert.equal(await nightIsReady(page), true);
+            assert.deepEqual(await stepStatuses(page), ['done', 'done', 'done']);
+            assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 0, 'nobody is out before the night ends');
+            assert.equal(await page.isVisible('#night-detective'), true);
             await page.click('#btn-undo');
             assert.equal(await screenNow(page), 'night');
             assert.deepEqual(await stepStatuses(page), ['done', 'done', 'current']);
+            assert.equal(await nightIsReady(page), false);
+            assert.equal(await page.isVisible('#night-detective'), false, 'the answer goes with the check');
             assert.equal(await page.isDisabled('#btn-night-confirm'), true);
             // the same step can be played again, with another target
             await chooseTarget(page, c.citizens[3]);
+            assert.equal(await screenNow(page), 'night');
+            await endNight(page);
             assert.equal(await screenNow(page), 'morning');
         });
     });
@@ -157,7 +183,36 @@ describe('undo', () => {
             assert.equal(await page.getAttribute('#btn-morning-notes', 'aria-expanded'), 'false');
             assert.equal(await page.locator('#morning-notes-list li').count(), 0);
             await toDay(page);
-            assert.equal(await text(page, '#day-counter'), say('en', 'day.counter.other', { used: 0, count: 7 }), 'seven are alive: the night took one');
+            assert.equal(await text(page, '#day-quorum'), say('en', 'day.quorum', { n: 4 }), 'seven are alive: the night took one');
+            assert.equal(await page.locator('#vote-list li').count(), 7);
+        }, { lang: 'en' });
+    });
+
+    it('en: undo from the dusk of a second vote, the defense and the second vote, one step at a time', async () => {
+        await game(async (page) => {
+            const players = await startGame(page, 'en', 8);
+            const c = cast(players);
+            await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] });
+            await toDay(page);
+            await castVotes(page, { [c.citizens[2]]: 5, [c.citizens[3]]: 4 });
+            await toSecondVote(page);
+            await castSecondVotes(page, { [c.citizens[2]]: 4 });
+            assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 2, 'the night\'s victim and the one voted out');
+            await page.click('#btn-undo');
+            assert.equal(await screenNow(page), 'revote');
+            assert.equal(await page.locator('#players-list .player-row.is-dead').count(), 1, 'the second vote is taken back: he is alive');
+            assert.equal(await page.locator('#revote-list li').count(), 2);
+            assert.ok((await page.locator('#revote-list .stepper-count').allTextContents()).every((n) => n === '0'));
+            await page.click('#btn-undo');
+            assert.equal(await screenNow(page), 'defense');
+            assert.equal(await page.locator('#defense-list li').count(), 2);
+            await page.click('#btn-undo');
+            assert.equal(await screenNow(page), 'day');
+            assert.equal(await page.locator('#vote-list li').count(), 7);
+            assert.ok((await page.locator('#vote-list .stepper-count').allTextContents()).every((n) => n === '0'), 'the first vote is counted again from zero');
+            // played differently: now nobody reaches the quorum
+            await castVotes(page, { [c.citizens[2]]: 3 });
+            assert.equal(await screenNow(page), 'dusk');
         }, { lang: 'en' });
     });
 });
@@ -173,7 +228,7 @@ describe('a reload', () => {
             const steps = townGame(players);
             for (let k = 0; k <= steps.length; k++) {
                 const before = { screen: await screenNow(page), statuses: await stepStatuses(page), heading: await text(page, `#title-${PHASE_AFTER[k]}`), actions: await actionCount(page) };
-                if (PHASE_AFTER[k] === 'night') await pick(page, (await page.locator('#night-targets button').first().getAttribute('data-id')));
+                if (PHASE_AFTER[k] === 'night' && !READY_AFTER.has(k)) await pick(page, (await page.locator('#night-targets button').first().getAttribute('data-id')));
                 if (PHASE_AFTER[k] !== 'ended') await page.click('#btn-roles-toggle');
                 if (PHASE_AFTER[k] === 'morning') await page.click('#btn-morning-notes');
                 await reload(page);
@@ -185,9 +240,13 @@ describe('a reload', () => {
                     assert.deepEqual(await stepStatuses(page), before.statuses, `the step after ${k} action(s)`);
                     assert.deepEqual(await pressedIds(page), [], 'nothing is selected after a reload');
                     assert.equal(await page.isDisabled('#btn-night-confirm'), true);
+                    assert.equal(await nightIsReady(page), READY_AFTER.has(k), `the End button after a reload at ${k}`);
+                    assert.equal(await page.isVisible('#night-detective'), READY_AFTER.has(k), 'the detective\'s answer is back exactly when the check is recorded and the night is not over');
                 }
                 if (PHASE_AFTER[k] === 'morning') assert.equal(await page.locator('#morning-notes-list li').count(), 0, 'the notes are closed');
-                if (PHASE_AFTER[k] === 'day') assert.equal(await text(page, '#day-counter'), say(lang, 'day.counter.other', { used: digits(0, lang), count: digits(await page.locator('#vote-list li').count(), lang) }));
+                if (PHASE_AFTER[k] === 'day') assert.equal(await text(page, '#day-quorum'), say(lang, 'day.quorum', { n: digits(k === 5 ? 4 : 3, lang) })); // seven alive in round 1, five in round 2
+                if (PHASE_AFTER[k] === 'defense') assert.equal(await page.locator('#defense-list li').count(), 1, 'the same defender is back');
+                if (PHASE_AFTER[k] === 'revote') assert.equal(await text(page, '#revote-quorum'), say(lang, 'day.quorum', { n: digits(k === 7 ? 4 : 3, lang) })); // seven alive in round 1, five in round 2
                 if (PHASE_AFTER[k] !== 'ended') assert.equal(await page.locator('#players-list .player-role').count(), 0, 'the roles are hidden after a reload');
                 assert.equal(await page.isDisabled('#btn-undo'), k === 0);
                 if (k < steps.length) await steps[k](page);
@@ -247,6 +306,9 @@ describe('roles and moderator notes are not in the page unless asked for', () =>
                     await shownNow('same night, next step');
                     await chooseTarget(page, c.citizens[1]);
                     await chooseTarget(page, c.team[0]);
+                    assert.equal(await screenNow(page), 'night');
+                    await shownNow('same night, ready to end');
+                    await endNight(page);
                     assert.equal(await screenNow(page), 'morning');
                     await hidden('morning');
                     await page.click('#btn-roles-toggle');
@@ -339,12 +401,23 @@ describe('the night screen shows nothing about what was chosen', () => {
                     assert.equal(await page.isDisabled('#btn-night-confirm'), true);
                 }
             }
-            assert.equal(await screenNow(page), 'morning');
-            // The night screen is no longer showing: what it holds names nobody and picks nobody.
+            // Every step is recorded and the night waits: the one name on screen is the detective's answer, in the moderator box.
+            assert.equal(await screenNow(page), 'night');
+            assert.equal(await nightIsReady(page), true);
+            for (const id of chosen.slice(0, 2)) {
+                const name = nameOf(players, id);
+                for (const selector of ['#night-steps', '#night-ready', '#night-detective', '#title-night', '#game-live', '#night-instruction']) assert.ok(!(await textIn(page, selector)).includes(name), `${name} is in ${selector}`);
+            }
+            assert.ok((await text(page, '#night-detective-answer')).includes(nameOf(players, chosen[2])), 'the answer names the checked player');
+            assert.ok(!(await textIn(page, '#game-live')).includes(nameOf(players, chosen[2])), 'the live line does not');
+            await endNight(page);
+            // The night screen is no longer showing: what it holds names nobody, picks nobody and has no answer left.
             for (const id of chosen) {
                 const name = nameOf(players, id);
                 assert.ok(!(await textIn(page, '#night-steps')).includes(name));
+                assert.ok(!(await textIn(page, '#night-detective')).includes(name));
             }
+            assert.equal(await text(page, '#night-detective-answer'), '');
             assert.deepEqual(await pressedIds(page), []);
         });
     });
@@ -537,6 +610,14 @@ describe('a night and a vote with the keyboard only', () => {
                     assert.equal(await live(), say(lang, 'game.live.night', { heading: say(lang, 'game.heading.night', { n: digits(1, lang) }), step: say(lang, `night.step.${next}.name`) }));
                 }
             }
+            // Every step is recorded: the focus goes back to the heading, the live line says the night is ready, and the
+            // End button is reached with the keyboard.
+            await page.waitForSelector('#night-ready:not(.hidden)');
+            assert.equal(await activeId(page), 'title-night', 'ready to end: the focus is on the heading');
+            assert.equal(await live(), say(lang, 'game.live.nightReady', { heading: say(lang, 'game.heading.night', { n: digits(1, lang) }) }));
+            assert.equal(await page.isVisible('#night-detective'), true, 'the detective\'s answer is on screen');
+            await tabTo('#btn-night-end');
+            await page.keyboard.press('Enter');
             await page.waitForSelector('#screen-morning:not(.hidden)');
             assert.equal(await activeId(page), 'title-morning');
             assert.equal(await live(), say(lang, 'game.heading.morning', { n: digits(1, lang) }));
@@ -551,18 +632,46 @@ describe('a night and a vote with the keyboard only', () => {
             await page.waitForSelector('#screen-day:not(.hidden)');
             assert.equal(await activeId(page), 'title-day');
 
-            // The vote: a plus button keeps the focus while it is pressed (the row is updated in place).
+            // The first vote: a plus button keeps the focus while it is pressed (the row is updated in place). Seven or eight
+            // are alive, so the quorum is 4 either way; four presses reach it and the row is marked.
+            assert.equal(await page.textContent('#day-quorum'), say(lang, 'day.quorum', { n: digits(4, lang) }));
             await tabTo('.stepper-plus:not(:disabled)');
             const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label'));
             assert.ok(label.length > 0, 'a stepper button has a name');
+            const rowCount = () => page.evaluate(() => document.activeElement.closest('li').querySelector('.stepper-count').textContent);
             await page.keyboard.press('Space');
             await page.keyboard.press('Space');
             assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), label, 'the focus stays on the button');
-            assert.equal(await page.textContent('#day-counter'), say(lang, 'day.counter.other', { used: digits(2, lang), count: digits(8, lang) }));
+            assert.equal(await rowCount(), digits(2, lang));
+            assert.equal(await page.evaluate(() => document.activeElement.closest('li').classList.contains('is-reached')), false, 'two is not the quorum');
+            await page.keyboard.press('Space');
+            await page.keyboard.press('Space');
+            assert.equal(await rowCount(), digits(4, lang));
+            assert.equal(await page.evaluate(() => document.activeElement.closest('li').classList.contains('is-reached')), true, 'four reaches it');
+            assert.equal(await page.evaluate(() => document.activeElement.closest('li').querySelector('.vote-reached').textContent), say(lang, 'vote.reached'));
             await tabTo('#btn-vote-close');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#screen-defense:not(.hidden)');
+            assert.equal(await activeId(page), 'title-defense');
+            assert.equal(await live(), say(lang, 'game.heading.defense', { n: digits(1, lang) }));
+            assert.equal(await page.locator('#defense-list li').count(), 1);
+
+            // The defense, then the second vote: the same stepper, only the defender in it.
+            await tabTo('#btn-defense-continue');
+            await page.keyboard.press('Enter');
+            await page.waitForSelector('#screen-revote:not(.hidden)');
+            assert.equal(await activeId(page), 'title-revote');
+            assert.equal(await live(), say(lang, 'game.heading.revote', { n: digits(1, lang) }));
+            assert.equal(await page.locator('#revote-list li').count(), 1);
+            assert.equal(await page.textContent('#revote-quorum'), say(lang, 'day.quorum', { n: digits(4, lang) }));
+            await tabTo('#revote-list .stepper-plus:not(:disabled)');
+            for (let i = 0; i < 4; i++) await page.keyboard.press('Space');
+            assert.equal(await rowCount(), digits(4, lang));
+            await tabTo('#btn-revote-close');
             await page.keyboard.press('Enter');
             await page.waitForSelector('#screen-dusk:not(.hidden)');
             assert.equal(await activeId(page), 'title-dusk');
+            assert.equal(await page.locator('#players-list .player-row.is-dead').count() >= 1, true);
             await tabTo('#btn-dusk-continue');
             await page.keyboard.press('Enter');
             await page.waitForSelector('#screen-night:not(.hidden)');
@@ -601,7 +710,13 @@ describe('a night and a vote with the keyboard only', () => {
             assert.equal(plusNames.length, 7);
             const alive = players.map((p, i) => ({ id: `p${i + 1}`, name: p.name })).filter((p) => p.id !== c.citizens[0]);
             assert.deepEqual(plusNames.map(plain), alive.map((p) => say(lang, 'day.vote.plus', { name: p.name })));
-            await castVotes(page, {});
+            await castVotes(page, { [c.citizens[1]]: 4 });
+            assert.deepEqual(await unnamed(), [], 'defense');
+            await toSecondVote(page);
+            assert.deepEqual(await unnamed(), [], 'second vote');
+            const defenderPlus = await page.locator('#revote-list .stepper-plus').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+            assert.deepEqual(defenderPlus.map(plain), [say(lang, 'day.vote.plus', { name: nameOf(players, c.citizens[1]) })]);
+            await castSecondVotes(page, {});
             assert.deepEqual(await unnamed(), [], 'dusk');
         }, { lang: 'en' });
     });
@@ -619,11 +734,17 @@ describe('the language during the game', () => {
                 assert.equal(await page.isVisible('#btn-lang-en'), false, `${where}: not on screen`);
             };
             await tryEnglish('night');
-            await playNight(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] });
+            await playNightSteps(page, { mafia: c.citizens[0], doctor: c.citizens[1], detective: c.team[0] });
+            await tryEnglish('night, ready to end');
+            await endNight(page);
             await tryEnglish('morning');
             await toDay(page);
             await tryEnglish('day');
-            await castVotes(page, { [c.team[0]]: 3 });
+            await castVotes(page, { [c.team[0]]: 4 });
+            await tryEnglish('defense');
+            await toSecondVote(page);
+            await tryEnglish('second vote');
+            await castSecondVotes(page, { [c.team[0]]: 4 });
             await tryEnglish('dusk');
             await fromDusk(page);
             await tryEnglish('night 2');

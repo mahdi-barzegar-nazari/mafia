@@ -47,9 +47,12 @@ export function bindEvents() {
 
     // The game screens (night to ended): each button only dispatches; the rules and the guards are in app/actions.js.
     document.getElementById('btn-night-confirm').onclick = () => dispatch({type: 'NIGHT_CONFIRM'});
+    document.getElementById('btn-night-end').onclick = () => dispatch({type: 'NIGHT_END'});
     document.getElementById('btn-morning-notes').onclick = () => dispatch({type: 'TOGGLE_NOTES'});
     document.getElementById('btn-morning-continue').onclick = () => dispatch({type: 'CONTINUE_GAME'});
     document.getElementById('btn-vote-close').onclick = () => dispatch({type: 'VOTE_CLOSE'});
+    document.getElementById('btn-defense-continue').onclick = () => dispatch({type: 'CONTINUE_GAME'});
+    document.getElementById('btn-revote-close').onclick = () => dispatch({type: 'VOTE_CLOSE'});
     document.getElementById('btn-dusk-continue').onclick = () => dispatch({type: 'CONTINUE_GAME'});
     document.getElementById('btn-ended-new-game').onclick = () => dispatch({type: 'NEW_GAME_NOW'});
 

@@ -1,6 +1,6 @@
 {
   "_source": "mafia 0.1.0 (step 1: welcome and setup), this project's own first build with scripts/build.mjs, Persian (no saved language), 360x740",
-  "_indexHtmlSha256": "48cb9d70c3a8e90f4f2e796e0d9e2ceff717f6bcd4f96c35de2025992d7038cf",
+  "_indexHtmlSha256": "ab380b6f5508a60b80b83535407d82d9e16e7aba5abad655a1eee16f5dd0f623",
   "welcome": {
     "title": "مافیا - دستیار راوی بازی دورهمی",
     "description": "دستیار راوی برای بازی دورهمی مافیا - نسخه تحت وب، بدون نیاز به نصب",
@@ -60,6 +60,8 @@
       "ℹ️",
       "نقش حذف‌شده‌ها اعلام شود",
       "ℹ️",
+      "دفاع پیش از حذف",
+      "ℹ️",
       "پخش نقش‌ها 🎭",
       "بازگشت"
     ],
@@ -83,7 +85,8 @@
       "input#setup-name-8[placeholder]=نام بازیکن ۸",
       "button#btn-info-doctor-save[aria-label]=راهنمای این گزینه",
       "button#btn-info-godfather[aria-label]=راهنمای این گزینه",
-      "button#btn-info-reveal-death[aria-label]=راهنمای این گزینه"
+      "button#btn-info-reveal-death[aria-label]=راهنمای این گزینه",
+      "button#btn-info-defense[aria-label]=راهنمای این گزینه"
     ],
     "fields": [
       "setup-players-count#0=8",

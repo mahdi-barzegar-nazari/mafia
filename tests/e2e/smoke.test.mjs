@@ -67,7 +67,7 @@ describe('mafia (production build)', () => {
         });
     });
 
-    it('the setup screen shows the players-count field, one name field per player, the three rules, the help buttons, "deal roles" and back; no game starts', async () => {
+    it('the setup screen shows the players-count field, one name field per player, the four rules, the help buttons, "deal roles" and back; no game starts', async () => {
         await withPage(async (page) => {
             await page.click('#btn-nav-setup');
             await page.waitForSelector('#screen-setup:not(.hidden)');
@@ -81,6 +81,8 @@ describe('mafia (production build)', () => {
                 'setup-godfather',
                 'btn-info-reveal-death',
                 'setup-reveal-death',
+                'btn-info-defense',
+                'setup-defense',
                 'btn-deal',
                 'btn-back-welcome-2'
             ]);

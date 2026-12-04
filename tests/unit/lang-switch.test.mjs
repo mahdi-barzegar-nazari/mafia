@@ -54,8 +54,8 @@ describe('isMatchInProgress', () => {
         }
     });
 
-    it('covers every phase the app knows (a new phase has to be placed on purpose: the reveal and the five game screens belong to a game)', () => {
-        assert.deepEqual(INSIDE_A_MATCH, ['reveal', 'night', 'morning', 'day', 'dusk', 'ended']);
+    it('covers every phase the app knows (a new phase has to be placed on purpose: the reveal and the seven game screens belong to a game)', () => {
+        assert.deepEqual(INSIDE_A_MATCH, ['reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']);
     });
 
     it('counts a phase it does not know as a match in progress, so a damaged state can never unlock the switch', () => {
@@ -80,7 +80,7 @@ describe('isMatchInProgress', () => {
 
 describe('SET_LANG: refused while a game is on screen', () => {
     it('the reveal screen and every game screen keep the language the game was dealt in', () => {
-        for (const phase of ['reveal', 'night', 'morning', 'day', 'dusk', 'ended']) {
+        for (const phase of ['reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']) {
             gameState.phase = phase;
             handleAction({ type: 'SET_LANG', payload: 'en' });
             assert.equal(getLang(), 'fa', phase);

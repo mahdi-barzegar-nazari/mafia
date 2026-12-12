@@ -8,8 +8,8 @@ import { fa } from '../../js/i18n/fa.js';
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 
 describe('RULES', () => {
-    it('allows 3 to 20 players', () => {
-        assert.deepEqual(RULES, { players: { min: 3, max: 20 } });
+    it('allows 3 to 20 players, and 15 to 300 seconds for each of the two timers', () => {
+        assert.deepEqual(RULES, { players: { min: 3, max: 20 }, speakSeconds: { min: 15, max: 300 }, defenseSeconds: { min: 15, max: 300 } });
     });
     it('has whole-number limits with min below max', () => {
         for (const [name, range] of Object.entries(RULES)) {
@@ -27,8 +27,8 @@ describe('DEFAULT_PLAYERS_COUNT', () => {
 });
 
 describe('INFO_KEYS', () => {
-    it('are the four options of the form, frozen, and each has a title and a text in both languages', () => {
-        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense']);
+    it('are the five options of the form, frozen, and each has a title and a text in both languages', () => {
+        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers']);
         assert.ok(Object.isFrozen(INFO_KEYS));
         for (const [lang, catalog] of [['fa', fa], ['en', en]]) {
             for (const key of INFO_KEYS) {

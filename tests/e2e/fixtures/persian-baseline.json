@@ -1,6 +1,6 @@
 {
   "_source": "mafia 0.1.0 (step 1: welcome and setup), this project's own first build with scripts/build.mjs, Persian (no saved language), 360x740",
-  "_indexHtmlSha256": "ab380b6f5508a60b80b83535407d82d9e16e7aba5abad655a1eee16f5dd0f623",
+  "_indexHtmlSha256": "ddfbbea75d0835bce8a2b4b44875a5a3cafbfd037a724a21bfd4efbb1b9b8eb6",
   "welcome": {
     "title": "مافیا - دستیار راوی بازی دورهمی",
     "description": "دستیار راوی برای بازی دورهمی مافیا - نسخه تحت وب، بدون نیاز به نصب",
@@ -27,7 +27,9 @@
       "a[aria-label]=حمایت مالی از سازنده"
     ],
     "fields": [
-      "setup-players-count#0=8"
+      "setup-players-count#0=8",
+      "setup-timer-speak#1=60",
+      "setup-timer-defense#2=60"
     ],
     "selects": [
       "theme-selector: 🌌 نئون کهکشانی | 🕵️ نوآر کلاسیک | 🎞️ سینمای کلاسیک | 🌲 جنگل زمرد | 🔥 شعله سرخ | 🌇 میراژ غروب | 🤖 سایبرپانک | 🧊 اقیانوس یخی"
@@ -62,6 +64,12 @@
       "ℹ️",
       "دفاع پیش از حذف",
       "ℹ️",
+      "زمان‌سنج",
+      "ℹ️",
+      "زمان صحبت هر بازیکن (ثانیه):",
+      "بین ۱۵ تا ۳۰۰ ثانیه",
+      "زمان دفاع (ثانیه):",
+      "بین ۱۵ تا ۳۰۰ ثانیه",
       "پخش نقش‌ها 🎭",
       "بازگشت"
     ],
@@ -86,7 +94,8 @@
       "button#btn-info-doctor-save[aria-label]=راهنمای این گزینه",
       "button#btn-info-godfather[aria-label]=راهنمای این گزینه",
       "button#btn-info-reveal-death[aria-label]=راهنمای این گزینه",
-      "button#btn-info-defense[aria-label]=راهنمای این گزینه"
+      "button#btn-info-defense[aria-label]=راهنمای این گزینه",
+      "button#btn-info-timers[aria-label]=راهنمای این گزینه"
     ],
     "fields": [
       "setup-players-count#0=8",
@@ -97,7 +106,9 @@
       "setup-name-5#5=بازیکن ۵",
       "setup-name-6#6=بازیکن ۶",
       "setup-name-7#7=بازیکن ۷",
-      "setup-name-8#8=بازیکن ۸"
+      "setup-name-8#8=بازیکن ۸",
+      "setup-timer-speak#9=60",
+      "setup-timer-defense#10=60"
     ],
     "selects": [
       "theme-selector: 🌌 نئون کهکشانی | 🕵️ نوآر کلاسیک | 🎞️ سینمای کلاسیک | 🌲 جنگل زمرد | 🔥 شعله سرخ | 🌇 میراژ غروب | 🤖 سایبرپانک | 🧊 اقیانوس یخی",

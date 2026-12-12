@@ -1,6 +1,7 @@
 /**
  * Takes the pictures of the screens of steps 3A and 3B (and of the rules fix: the night ready to end with the
- * detective's answer, the defense, the second vote, the outcomes of the dusk) that are kept in tests/e2e/screenshots/ (not shipped: the build
+ * detective's answer, the defense, the second vote, the outcomes of the dusk, and the moderator timers: the form, the day
+ * and the defense with their timer) that are kept in tests/e2e/screenshots/ (not shipped: the build
  * copies only index.html, manifest.json, sw.js, css, js and assets). Run it by hand after a change to the look:
  *
  *   node tests/e2e/take-screenshots.mjs
@@ -16,6 +17,9 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHONE, startApp } from './helpers/app.mjs';
 import { castVotes, deal, endNight, fillNames, fromDusk, goSetup, handOff, idsWithRole, lookAtCard, makeNames, pick, playNight, playNightSteps, savedPlayers, setCount, setGodfather, toDay, toSecondVote, voteOut } from './helpers/game.mjs';
+import { getState } from '../../js/game/engine.js';
+import { timerPlan } from '../../js/ui/timerModel.js';
+import { botGame, resumeOn } from './helpers/layoutRun.mjs';
 
 const OUT = fileURLToPath(new URL('./screenshots/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -179,6 +183,36 @@ try {
         await page.click('#btn-new-game');
         await page.waitForSelector('#confirm-modal:not(.hidden)');
         await shot('new-game-question');
+
+        // The moderator timers. The form with its Timers switch and the two fields; then a game of the bot (helpers/layoutRun.mjs)
+        // put on the day and the defense screens with a saved timer record: nothing ticks, so the pictures are the same every run.
+        await page.click('#btn-confirm-no');
+        await page.goto(app.baseUrl);
+        await page.waitForSelector('#screen-welcome:not(.hidden)');
+        await goSetup(page);
+        await page.locator('#setup-timer-defense').scrollIntoViewIfNeeded();
+        await shot('setup-timers');
+        const timers = { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 45 } };
+        const record = (state, total, remaining, index) => ({
+            key: `${state.phase}:${state.round}`,
+            order: timerPlan(state).order,
+            index,
+            total,
+            remaining,
+            running: false,
+            finished: remaining === 0,
+            allDone: false
+        });
+        const day = botGame(8, lang, 8).find((s) => s.phase === 'day');
+        const dayState = getState(day.game);
+        await resumeOn(page, day.game, timers, record(dayState, 60, 42, 1));
+        await shot('day-timer');
+        await resumeOn(page, day.game, timers, record(dayState, 60, 0, 1));
+        await shot('day-timer-time-up');
+        const defense = botGame(8, lang, 8).find((s) => s.phase === 'defense');
+        const defenseState = getState(defense.game);
+        await resumeOn(page, defense.game, timers, record(defenseState, 45, 31, 1));
+        await shot('defense-timer');
         await context.close();
     }
 } finally {

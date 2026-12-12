@@ -89,6 +89,12 @@ export async function setCount(page, count) {
     await page.press('#setup-players-count', 'Enter');
 }
 
+/** Type seconds into a timer field of the setup form and press Enter (`change`). */
+export async function setSeconds(page, selector, seconds) {
+    await page.fill(selector, String(seconds));
+    await page.press(selector, 'Enter');
+}
+
 /** The values of the name fields, in order. */
 export const nameValues = (page) => page.evaluate(() => [...document.querySelectorAll('#setup-names .name-input')].map((input) => input.value));
 
@@ -286,7 +292,7 @@ export async function setSwitch(page, id, on) {
 }
 
 /** Deal a game of `count` players from the setup form (names and options as given) and return its players, roles included. */
-export async function dealGame(page, lang, count = 8, { godfather = count >= 6, doctorSelfSave, revealRoleOnDeath, defense } = {}) {
+export async function dealGame(page, lang, count = 8, { godfather = count >= 6, doctorSelfSave, revealRoleOnDeath, defense, timers } = {}) {
     await goSetup(page);
     await setCount(page, count);
     await fillNames(page, makeNames(count, lang));
@@ -294,6 +300,12 @@ export async function dealGame(page, lang, count = 8, { godfather = count >= 6, 
     if (doctorSelfSave) await page.selectOption('#setup-doctor-save', doctorSelfSave);
     if (revealRoleOnDeath !== undefined) await setSwitch(page, 'setup-reveal-death', revealRoleOnDeath);
     if (defense !== undefined) await setSwitch(page, 'setup-defense', defense);
+    // `timers`: { enabled, speak, defense } (seconds); what is left out stays at the form's default.
+    if (timers !== undefined) {
+        await setSwitch(page, 'setup-timers', timers.enabled !== false);
+        if (timers.speak !== undefined) await setSeconds(page, '#setup-timer-speak', timers.speak);
+        if (timers.defense !== undefined) await setSeconds(page, '#setup-timer-defense', timers.defense);
+    }
     await deal(page);
     return savedPlayers(page);
 }

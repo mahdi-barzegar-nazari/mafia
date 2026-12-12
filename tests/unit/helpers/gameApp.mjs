@@ -14,7 +14,16 @@ import { PHASES, buildPage } from './gamePage.mjs';
 export async function createGameApp() {
     const env = installFakeEnv();
     const getById = document.getElementById;
-    document.getElementById = (id) => getById(id) || (env.el('setup-names').children.find((child) => child.id === id) ?? null);
+    // The fields the setup form makes while it runs (the names, the two timer fields) are children of their containers.
+    const findChild = (container, id) => {
+        for (const child of container.children) {
+            if (child.id === id) return child;
+            const inner = findChild(child, id);
+            if (inner) return inner;
+        }
+        return null;
+    };
+    document.getElementById = (id) => getById(id) || findChild(env.el('setup-names'), id) || findChild(env.el('setup-timer-fields'), id);
     const { wireApp } = await import('../../../js/app/wire.js');
     const { dispatch, setDispatchHandler } = await import('../../../js/core/dispatch.js');
     const { setBeforePhaseChange, setRenderer } = await import('../../../js/core/phase.js');
@@ -27,6 +36,7 @@ export async function createGameApp() {
     const { syncResumeButton } = await import('../../../js/ui/resume.js');
     const { getState } = await import('../../../js/game/engine.js');
     const { bindEvents } = await import('../../../js/ui/bindings.js');
+    const { stopRunner } = await import('../../../js/app/timerRunner.js');
 
     const byId = (id) => env.el(id);
     const screen = (name) => env.el(`screen-${name}`);
@@ -59,6 +69,7 @@ export async function createGameApp() {
         boot();
     });
     afterEach(() => {
+        stopRunner();
         setLang(DEFAULT_LANG);
         setRenderer(null);
         setBeforePhaseChange(null);
@@ -81,6 +92,7 @@ export async function createGameApp() {
         const saved = env.storage.get(SAVE_KEY);
         const lang = getLang();
         env.reset();
+        env.installTimers();
         env.seedRandom(8);
         resetSingletons();
         boot();

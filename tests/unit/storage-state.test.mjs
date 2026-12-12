@@ -30,7 +30,8 @@ describe('the state at start-up', () => {
         assert.equal(gameState.version, SAVE_VERSION);
         assert.equal(gameState.stateVersion, 1);
         assert.equal(gameState.phase, 'welcome');
-        assert.deepEqual(gameState.settings, { playersCount: DEFAULT_PLAYERS_COUNT });
+        assert.deepEqual(gameState.settings, { playersCount: DEFAULT_PLAYERS_COUNT, timers: { enabled: true, speakSeconds: 60, defenseSeconds: 60 } });
+        assert.equal(gameState.timer, null);
         assert.equal(gameState.game, null);
         assert.deepEqual(gameState.reveal, { index: 0 });
     });

@@ -121,6 +121,14 @@
             </div>
             <label class="switch"><input type="checkbox" id="setup-defense" aria-labelledby="lbl-defense" checked><span class="slider"></span></label>
         </div>
+        <div class="toggle-item">
+            <div class="toggle-label-wrap">
+                <span id="lbl-timers" data-i18n="setup.timers.label">زمان‌سنج</span>
+                <button type="button" id="btn-info-timers" class="info-btn" data-info="timers" aria-label="راهنمای این گزینه" aria-labelledby="lbl-timers btn-info-timers" aria-haspopup="dialog" data-i18n-attr="aria-label:a11y.infoButton">ℹ️</button>
+            </div>
+            <label class="switch"><input type="checkbox" id="setup-timers" aria-labelledby="lbl-timers" aria-controls="setup-timer-fields" checked><span class="slider"></span></label>
+        </div>
+        <div id="setup-timer-fields" class="timer-fields"></div>
         <button type="button" id="btn-deal" class="btn btn-primary" data-i18n="setup.deal">پخش نقش‌ها 🎭</button>
         <button type="button" id="btn-back-welcome-2" class="btn btn-ghost" data-i18n="setup.back">بازگشت</button>
     </section>
@@ -177,6 +185,7 @@
 
     <section id="screen-day" class="screen-view hidden">
         <h2 id="title-day" class="game-title"></h2>
+        <div id="timer-slot-day" class="timer-slot"></div>
         <p data-i18n="day.hint">بگذارید میز صحبت کند، بعد دست‌های بالا رفته را بشمارید و رأی هر نفر را وارد کنید. هر کس می‌تواند به چند نفر رأی بدهد.</p>
         <p id="day-quorum" class="vote-counter"></p>
         <ul id="vote-list" class="vote-list" aria-label="رأی هر بازیکن" data-i18n-attr="aria-label:day.list.aria"></ul>
@@ -186,6 +195,7 @@
 
     <section id="screen-defense" class="screen-view hidden">
         <h2 id="title-defense" class="game-title"></h2>
+        <div id="timer-slot-defense" class="timer-slot"></div>
         <p data-i18n="defense.hint">هر یک از بازیکنان زیر به‌ترتیب از خودش دفاع می‌کند. وقتی دفاع‌ها تمام شد، به رأی‌گیری دوم بروید.</p>
         <ol id="defense-list" class="defense-list" aria-label="بازیکنانی که از خود دفاع می‌کنند" data-i18n-attr="aria-label:defense.list.aria"></ol>
         <button type="button" id="btn-defense-continue" class="btn btn-primary" data-i18n="defense.continue">رفتن به رأی‌گیری دوم</button>

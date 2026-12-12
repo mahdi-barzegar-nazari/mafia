@@ -325,3 +325,38 @@ describe('the engine is pure: a source scan of game/ and data/', () => {
         }
     });
 });
+
+describe('the moderator timers stay out of the rules engine', () => {
+    /** A source without its comments. */
+    const strip = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/.*$/gm, '');
+    const code = (file) => strip(readFileSync(file, 'utf8'));
+    const TIMER_WORDS = /\b(timer|timers|countdown|setInterval|clearInterval|remaining|speakSeconds|defenseSeconds|DEFAULT_TIMERS|tick)\b/i;
+
+    it('nothing under js/game/ is timer code: no timer, countdown, interval, seconds setting or tick', () => {
+        const files = listFiles(join(ROOT, 'js', 'game'), '.js');
+        assert.ok(files.length >= GAME_FILES.length, 'the scan sees the engine');
+        for (const file of files) assert.doesNotMatch(code(file), TIMER_WORDS, relative(ROOT, file));
+    });
+
+    it('the engine does not know the timers\' limits: it reads RULES.players and nothing else of RULES', () => {
+        for (const file of listFiles(join(ROOT, 'js', 'game'), '.js')) {
+            const uses = [...code(file).matchAll(/\bRULES\s*\.\s*(\w+)/g)].map((m) => m[1]);
+            for (const name of uses) assert.equal(name, 'players', `${relative(ROOT, file)} reads RULES.${name}`);
+        }
+    });
+
+    it('the game it saves has no timer in it (GAME_SAVE_VERSION stays 2)', () => {
+        const source = readFileSync(join(ROOT, 'js', 'game', 'constants.js'), 'utf8');
+        assert.match(source, /GAME_SAVE_VERSION\s*=\s*2\b/);
+    });
+
+    it('only the runner (js/app/timerRunner.js) owns an interval in the whole app', () => {
+        const owners = listFiles(join(ROOT, 'js'), '.js').filter((file) => /\bsetInterval\s*\(/.test(code(file))).map((file) => relative(ROOT, file).split(sep).join('/'));
+        assert.deepEqual(owners, ['js/app/timerRunner.js']);
+    });
+
+    it('the self-check: the scan finds timer code when it is there', () => {
+        for (const source of ['const timer = 1;', 'setInterval(f, 1000);', 'let remaining = 3;', 'tick(record)', 'const speakSeconds = 60;']) assert.match(strip(source), TIMER_WORDS, source);
+        assert.doesNotMatch(strip('// a timer\n/* a countdown\n and a tick */\nconst a = 1; // remaining'), TIMER_WORDS, 'comments are not code');
+    });
+});

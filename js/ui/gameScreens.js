@@ -23,6 +23,7 @@ import { renderChrome } from './gameChrome.js';
 import { STEP_STATUS, isOfferedTarget, nightModel } from './nightModel.js';
 import { duskOutcome, moderatorNotes, morningOutcome, winnerOutcome } from './outcomes.js';
 import { detectiveAnswerText, duskText, morningText, noteText, winnerText } from './outcomeTexts.js';
+import { clearTimerPanel, drawTimerPanel, markSpeakingDefender } from './timerPanel.js';
 import { defenseModel, voteModel } from './voteModel.js';
 
 const byId = (id) => document.getElementById(id);
@@ -244,6 +245,7 @@ function drawVote(state, listId, quorumId) {
 }
 
 function drawDay(state) {
+    drawTimerPanel(state, 'day');
     drawVote(state, 'vote-list', 'day-quorum');
 }
 
@@ -264,6 +266,8 @@ function defenderItem(defender, index) {
 function drawDefense(state) {
     const model = defenseModel(state);
     byId('defense-list').replaceChildren(...(model ? model.defenders.map(defenderItem) : []));
+    drawTimerPanel(state, 'defense');
+    markSpeakingDefender(byId('defense-list'));
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -324,7 +328,9 @@ function clearNotes() {
 function clearScreensExcept(phase) {
     if (phase !== 'night') clearNight();
     if (phase !== 'day') clearVote();
+    if (phase !== 'day') clearTimerPanel('day');
     if (phase !== 'defense') clearDefense();
+    if (phase !== 'defense') clearTimerPanel('defense');
     if (phase !== 'revote') clearRevote();
     if (phase !== 'morning') clearNotes();
 }

@@ -118,6 +118,12 @@ export const en = {
     'setup.hint.godfatherMin': 'The godfather needs at least {min} players.',
     'setup.revealDeath.label': 'Reveal roles of eliminated players',
     'setup.defense.label': 'Defense before elimination',
+    'setup.timers.label': 'Timers',
+    'setup.timers.speak.label': 'Speaking time per player (seconds):',
+    'setup.timers.defense.label': 'Defense time (seconds):',
+    'setup.limit.seconds': '{min} to {max} seconds',
+    'setup.error.timerSpeak': 'Speaking time must be {min} to {max} seconds!',
+    'setup.error.timerDefense': 'Defense time must be {min} to {max} seconds!',
     'setup.deal': 'Deal roles 🎭',
     'setup.error.nameEmpty': 'Player {n} needs a name!',
     'setup.error.nameTooLong': 'Player {n}’s name is longer than {max} characters!',
@@ -245,6 +251,19 @@ export const en = {
     'day.close': 'Close the vote',
     'vote.reached': 'Quorum reached',
 
+    // ---- The moderator timers (day and defense screens): an aid, nothing happens when the time is up
+    'timer.aria.day': 'Speaking timer',
+    'timer.aria.defense': 'Defense timer',
+    'timer.speaker': 'Speaker {n} of {total}',
+    'timer.start': 'Start',
+    'timer.pause': 'Pause',
+    'timer.resume': 'Resume',
+    'timer.next': 'Next speaker',
+    'timer.restart': 'Restart',
+    'timer.up': 'Time is up',
+    'timer.live.up': 'Time is up for {name}',
+    'timer.allDone': 'Everyone has spoken',
+
     // ---- Defense screen: the players who reached the quorum speak
     'defense.hint': 'Each player below now speaks in their own defense, in this order. When the speeches are done, go to the second vote.',
     'defense.list.aria': 'Players defending themselves',
@@ -274,6 +293,8 @@ export const en = {
     'info.godfather.text': 'A mafia role that the detective sees as innocent. The option stays off while there are too few players.',
     'info.revealRoleOnDeath.title': '🪪 Reveal the role of eliminated players',
     'info.revealRoleOnDeath.text': 'When on, a player who is eliminated (at night or by the vote) has their role announced to everyone. When off, only the elimination is announced and the role stays secret.',
+    'info.timers.title': '⏱️ Timers',
+    'info.timers.text': 'A speaking timer on the day screen and a defense timer on the defense screen, to help the moderator keep time. They change nothing in the game: when time is up the screen only says so, and you decide what happens next. The timer pauses by itself when you leave the app, and a reloaded game always comes back paused.',
     'info.defense.title': '🛡️ Defense before elimination',
     'info.defense.text': 'When on, every player who reaches the quorum in the first vote defends themselves, then everyone votes again among them. When off, a player who alone has the most votes (and at least the quorum) is eliminated at once; only a tie at the top goes to a defense and a second vote. The quorum is half of the living players, rounded up.'
 };

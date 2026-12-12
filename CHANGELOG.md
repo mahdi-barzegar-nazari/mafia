@@ -4,6 +4,28 @@
 
 Step 3 of 4: **the game is playable.** Step 3B adds the night, the morning, the day, the dusk and the end of the game, the players panel, undo and a guard against the double tap, on top of step 3A's setup form, hand-off of the roles and save and resume, and step 2's engine.
 
+### Added: simple timers (step T1)
+
+A moderator aid on top of the playable game: a **speaking timer** on the day screen and a **defense timer** on the defense screen. Timers are not rules: time running out only says so. It never advances the game, blocks or changes a vote, or touches a quorum or an outcome. **`js/game/` and `js/data/` are untouched** (`GAME_SAVE_VERSION` stays 2; the timer is not a game action and is not in the undo history). No sound, no vibration, no overtime, no warnings or penalties.
+
+#### Added
+
+- **Setup:** a "Timers" switch (on by default, with an (i) help text). While it is on, two fields appear: speaking time per player and defense time, 60 seconds each by default, **15 to 300** (`RULES.speakSeconds` / `RULES.defenseSeconds` in `core/config.js`, stated in each field's hint). They are judged like the players-count field: Latin, Persian and Arabic-Indic digits are read, a bad value is pointed out in the page's language and is never clamped, and it stops the deal. With the switch off the fields are removed from the page. They are stored in `gameState.settings.timers` (`{ enabled, speakSeconds, defenseSeconds }`), kept for the game just dealt and put back to the defaults by a new game.
+- **The timer panel** (`ui/timerPanel.js`) at the top of the day and defense screens, only when timers are on: the speaker's name, "Speaker X of N", the countdown as MM:SS (Persian digits in Persian), and Start / Pause / Resume, Next speaker, Restart (all at least 44 px high). The last 10 seconds get a "danger" look; at 0 it says "Time is up" with one polite announcement (the countdown itself is not a live region). The defense list marks the defender whose turn it is (a filled number and a heavier border, plus `aria-current`). It shows a name and the time, never a role.
+- **`ui/timerModel.js`** (pure: no DOM, no clock, no interval): the record `{ key, order, index, total, remaining, running, finished, allDone }` and `startSegment`, `tick`, `toggle`, `next`, `restart`, `pause`, `timerPlan` (the living in player order on the day, the defenders in the defense list's order), `syncSegment`, `restoreRecord`. Time is counted in whole seconds, never read from a clock, and `remaining` is never negative.
+- **`app/timerRunner.js`**: the one owner of an interval (1000 ms). It exists only while a timer is running on a screen that has one, with the page visible; the runner asks for the screen wake lock where it arms it. A running timer is **paused when the page goes out of sight** (`HIDE_SECRETS`, the handler that already hides the secrets) and stays paused when the page returns.
+- **Actions** `TIMER_TOGGLE`, `TIMER_NEXT`, `TIMER_RESTART` (ignored on a screen without a timer or with timers off), `SET_TIMERS_ENABLED` and `SET_TIMER_SECONDS` (the setup form). The record's key is `day:<round>` / `defense:<round>`: the same segment keeps the record (so a vote that is closed and undone does not reset the speaker timer), a new day, the defense, a new game or leaving for the welcome screen starts or clears it.
+
+#### Changed
+
+- **The app's `SAVE_VERSION` is 5** (it was 4): the save now carries `settings.timers` and the `timer` record. A save of version 4 is ignored, as an older save always was. A reload restores the timer at the same speaker with the same seconds left, **always paused**: it never resumes by itself and never counts the time away.
+- `INFO_KEYS` gains `timers`; `tests/e2e/fixtures/persian-baseline.json` was regenerated once with `make-persian-baseline.mjs`, because the setup screen changed (it gains the Timers label, its (i) button and the two fields with their labels and hints; the welcome entry only lists the two new hidden fields; no existing text changed).
+- Test helpers follow: the fake page knows the new ids, `resumeOn` of the layout runs takes settings and a timer record, `dealGame` takes `timers`, the layout runs also read the timer panel's text in all eight themes.
+
+#### Tests
+
+Unit tests: 1344 before, 1448 after (new `timer-model.test.mjs`, `timer-session.test.mjs`, `setup-timers.test.mjs`; `game-layering.test.mjs` also fails if `js/game/` has timer code or if any file but the runner has an interval). End-to-end tests: 348 before, 383 after (new `timers-day`, `timers-defense`, `timers-off`: the clock is Playwright's paused fake clock, so "5 seconds" is `runFor(5000)` and nothing waits). Eight named mutations were applied by hand and each made its test fail (the report lists them). Screenshots: the setup, day and defense pictures that changed were refreshed and four new pictures per language were added (the setup form with the timers, the day with a timer, a day at "Time is up", the defense with a timer).
+
 ### Fix: the rules, after the first playtest
 
 A first real playtest found rule bugs. This entry fixes them end to end, in the engine and on the screens. No timers, speaking times, warnings, penalties, optional roles or sound were added.

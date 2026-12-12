@@ -240,6 +240,19 @@ Key order inside the text does not matter. `GAME_SAVE_VERSION` is `2` (version 1
 - `defenderIds` (defense only, else `[]`): the defenders in speaking order;
 - `canContinue`: whether `CONTINUE` is legal (morning, defense and dusk).
 
+## Timers (a moderator aid, not a rule)
+
+The app can time the speeches for the moderator. This is **not** part of the rules and not part of this engine: nothing in `js/game/` reads, writes or knows a timer, a time or a number of seconds, `GAME_SAVE_VERSION` stays `2`, and a timer is not an action, so it is not in the action list and not in the undo history. The rules above are the same with timers on, off, running or run out.
+
+- **What they time.** On the **day** screen, one speaking turn for each *living* player, in player order. On the **defense** screen, one turn for each defender, in the order the defense list shows them (`getModeratorView().defenderIds`). The second vote, the night, the morning, the dusk and the end have no timer.
+- **What happens when time is up: nothing.** The countdown stops at 00:00 and the screen says "Time is up" (with one polite announcement for screen readers). It never advances the game, blocks or changes a vote, changes a quorum or an outcome, and it does not count "overtime". The moderator decides what happens next.
+- **The moderator is in control.** One press starts, pauses or resumes the speaker; "Next speaker" gives the next one the full time and stops the clock (start is pressed for each speaker); "Restart" gives the current speaker the full time again. After the last speaker the panel says everyone has spoken.
+- **Defaults and limits** (setup screen). Timers are on by default, with 60 seconds of speaking time per player and 60 seconds of defense. Both numbers are whole seconds from 15 to 300 (`RULES.speakSeconds` and `RULES.defenseSeconds` in `js/core/config.js`); a number outside that range is pointed out, never clamped. With the Timers switch off there are no timer fields and no timer on any screen.
+- **Seconds are counted, never measured.** One tick is one second taken from the countdown; no clock is read. So the time spent paused, with the page hidden or while the page was reloaded is never counted.
+- **Auto-pause on hide.** A running timer pauses when the page goes out of sight (the phone locks, the tab changes, the app is left) and stays paused when it comes back.
+- **Restored as paused.** The timer is saved with the game, so a reload returns to the same speaker with the same seconds left, always paused: it never resumes by itself.
+- **No secrets.** The panel shows a player's name and the time; a role is never read there.
+
 ## Error codes
 
 Stable upper-case strings; the UI maps them to text.

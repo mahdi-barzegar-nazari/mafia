@@ -21,9 +21,11 @@ import { isGuarded, isHideGuarded, markCardHidden, markCardShown } from '../ui/h
 import { isOfferedTarget, nightModel } from '../ui/nightModel.js';
 import { advanceReveal, playerCount } from '../ui/revealFlow.js';
 import { hasSavedGame, loadSavedGame } from '../ui/savedGame.js';
-import { applyPlayersCountChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
+import { applyPlayersCountChange, applyTimerSecondsChange, applyTimersSwitchChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
 import { THEME_STORAGE_KEY, updateThemeMeta } from '../ui/theme.js';
+import { next as timerNext, restart as timerRestart, toggle as timerToggle } from '../ui/timerModel.js';
 import { stepCount, tallyOf, voteModel } from '../ui/voteModel.js';
+import { pauseTimer } from './timerRunner.js';
 
 let lastFocusedElement = null;
 
@@ -33,6 +35,12 @@ const PHASES_WITH_A_GAME = new Set(['reveal', ...GAME_PHASES]);
 /** The screens whose button is "Continue" (CONTINUE of the engine), and the two screens with the vote steppers. */
 const CONTINUE_PHASES = new Set(['morning', 'defense', 'dusk']);
 const VOTE_PHASES = new Set(['day', 'revote']);
+
+/** The screens that carry a moderator timer (the speeches of the day, the defenses). The record's key starts with the phase. */
+const TIMER_PHASES = new Set(['day', 'defense']);
+
+/** What each timer action does to the record (ui/timerModel.js). */
+const TIMER_MOVES = Object.freeze({ TIMER_TOGGLE: timerToggle, TIMER_NEXT: timerNext, TIMER_RESTART: timerRestart });
 
 /** Open the shared confirm dialog with the "discard the game" texts; `onYes` runs only if the person says yes. */
 function confirmDiscard(onYes) {
@@ -45,6 +53,7 @@ function confirmDiscard(onYes) {
 /** Leave the dealt game for good: it, its saved copy and everything the setup form held are gone. */
 function discardGame(nextPhase) {
     gameState.game = null;
+    gameState.timer = null;
     gameState.reveal = { index: 0 };
     resetScreenSession();
     session.cardHiddenAt = null;
@@ -55,12 +64,16 @@ function discardGame(nextPhase) {
 
 /** Begin the reveal of a freshly dealt game. Whatever was saved before is replaced. */
 function startGame(game) {
+    // The timers the form was dealt with belong to this game; the form itself goes back to its defaults.
+    const timers = { ...gameState.settings.timers };
     gameState.game = game;
+    gameState.timer = null;
     gameState.reveal = { index: 0 };
     resetScreenSession();
     session.cardHiddenAt = null;
     clearSavedGame();
     resetSetupForm();
+    gameState.settings.timers = timers;
     // The message of an earlier refusal ("write the name of player 3") must not follow the form onto the hand-off screen.
     clearToasts();
     setPhase('reveal');
@@ -139,6 +152,12 @@ export function handleAction(action) {
         case 'SET_PLAYERS_COUNT':
             applyPlayersCountChange();
             break;
+        case 'SET_TIMERS_ENABLED':
+            applyTimersSwitchChange();
+            break;
+        case 'SET_TIMER_SECONDS':
+            applyTimerSecondsChange(action.payload);
+            break;
         case 'DEAL_GAME': {
             const game = prepareDeal();
             if (!game) break;
@@ -156,6 +175,9 @@ export function handleAction(action) {
             }
             gameState.game = saved.game;
             gameState.reveal = { index: saved.revealIndex };
+            // The timer comes back where it was and ALWAYS stopped (`loadSavedGame` never hands over a running one).
+            gameState.settings.timers = saved.timers;
+            gameState.timer = saved.timer;
             // Only the game itself comes back: no card open, no role shown, nothing picked, no votes counted.
             resetScreenSession();
             session.cardHiddenAt = null;
@@ -257,10 +279,26 @@ export function handleAction(action) {
             if (result.ok) adoptGame(result.game);
             break;
         }
+        case 'TIMER_TOGGLE':
+        case 'TIMER_NEXT':
+        case 'TIMER_RESTART': {
+            // Only on a screen that has a timer, with timers on and a record for this very screen.
+            if (!inGame() || !TIMER_PHASES.has(gameState.phase) || isGuarded()) break;
+            const record = gameState.timer;
+            if (gameState.settings.timers.enabled !== true || !record || !record.key.startsWith(`${gameState.phase}:`)) break;
+            const moved = TIMER_MOVES[action.type](record);
+            if (moved === record) break;
+            gameState.timer = moved;
+            // Redrawn and saved like every other move; the runner follows the record (see wire.js).
+            commitState();
+            break;
+        }
         case 'HIDE_SECRETS': {
-            // The page is going out of sight: a role card goes back to its gate, the players panel and the moderator
-            // notes close, and a name picked but not confirmed is dropped. The votes being counted are not secret and
-            // stay (a phone that locks in the middle of a count must not lose it).
+            // The page is going out of sight: a running timer stops (and stays stopped when the page returns); a role
+            // card goes back to its gate, the players panel and the moderator notes close, and a name picked but not
+            // confirmed is dropped. The votes being counted are not secret and stay (a phone that locks in the middle of
+            // a count must not lose it).
+            pauseTimer();
             if (!session.revealCardOpen && !session.rolesShown && !session.notesShown && session.nightTarget === null) break;
             session.revealCardOpen = false;
             session.rolesShown = false;

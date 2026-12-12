@@ -33,6 +33,9 @@ export function bindEvents() {
     // `change` fires when the field loses focus or Enter is pressed: the moment the person is done typing.
     document.getElementById('setup-players-count').addEventListener('change', () => dispatch({type: 'SET_PLAYERS_COUNT'}));
 
+    // The Timers switch shows or removes the two seconds fields (those fields bind their own `change` when they are made).
+    document.getElementById('setup-timers').addEventListener('change', () => dispatch({type: 'SET_TIMERS_ENABLED'}));
+
     document.getElementById('btn-deal').onclick = () => dispatch({type: 'DEAL_GAME'});
 
     // The (i) buttons of the setup options open the help modal with their own text (`data-info` is an INFO_KEYS entry).

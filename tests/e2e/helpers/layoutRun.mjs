@@ -83,9 +83,9 @@ export function interesting(snapshots) {
     return pick;
 }
 
-/** Hand `game` to the page as its saved game and resume it. */
-export async function resumeOn(page, game) {
-    const record = JSON.stringify({ version: SAVE_VERSION, state: { phase: getState(game).phase, settings: {}, reveal: { index: 0 }, game } });
+/** Hand `game` to the page as its saved game (with `settings`, e.g. `{ timers }`, and a saved timer record when given) and resume it. */
+export async function resumeOn(page, game, settings = {}, timer) {
+    const record = JSON.stringify({ version: SAVE_VERSION, state: { phase: getState(game).phase, settings, reveal: { index: 0 }, game, ...(timer === undefined ? {} : { timer }) } });
     // A page that holds a game saves it when it goes away: leave it first (a new visit), and only then write the record,
     // so that the one the test wrote is the one that is there when the next page starts.
     await page.goto(page.url());
@@ -100,8 +100,8 @@ export async function resumeOn(page, game) {
 const TEXT = {
     night: ['#screen-night h2', '#screen-night p', '.step-name', '.step-status', '.step-pause', '.target-name', '.detective-title', '#night-detective-answer', '#night-ready p', '#game-chrome h3', '.player-name', '.player-role', '.player-status', '#rules-list li', '#rules-details summary'],
     morning: ['#screen-morning h2', '#morning-announcement', '#morning-notes-list li', '#game-chrome h3', '.player-name', '.player-status'],
-    day: ['#screen-day h2', '#screen-day p', '.vote-name', '.vote-reached', '.stepper-count', '#day-quorum', '.player-name', '.player-status'],
-    defense: ['#screen-defense h2', '#screen-defense p', '.defender-order', '.defender-name', '.defender-votes', '.player-name', '.player-status'],
+    day: ['#screen-day h2', '#screen-day p', '.vote-name', '.vote-reached', '.stepper-count', '#day-quorum', '.player-name', '.player-status', '.timer-count', '.timer-name', '.timer-clock', '.timer-btn'],
+    defense: ['#screen-defense h2', '#screen-defense p', '.defender-order', '.defender-name', '.defender-votes', '.player-name', '.player-status', '.timer-count', '.timer-name', '.timer-clock', '.timer-btn'],
     revote: ['#screen-revote h2', '#screen-revote p', '.vote-name', '.vote-reached', '.stepper-count', '#revote-quorum', '.player-name', '.player-status'],
     dusk: ['#screen-dusk h2', '#dusk-result', '.player-name', '.player-status'],
     ended: ['#screen-ended h2', '#ended-winner', '.player-name', '.player-role', '.player-status']

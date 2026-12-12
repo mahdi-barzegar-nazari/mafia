@@ -2,16 +2,17 @@
  * The single mutable game state, plus ephemeral per-page session state.
  */
 
-import { DEFAULT_PLAYERS_COUNT } from './config.js';
+import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS } from './config.js';
 
 /**
  * The format of a saved game (see `persist` in `core/storage.js`). Bump it when the shape of `gameState` changes:
  * a record of any other version is ignored. Version 2 added `game` and `reveal`. Version 3 (step 3B) changed what
  * `phase` can be: after the reveal it is the engine's own phase, and the temporary `moderator` phase is gone.
  * Version 4 (the vote and night rules fix) adds the engine phases `defense` and `revote`, and the game inside is of
- * `GAME_SAVE_VERSION` 2 (js/game/constants.js).
+ * `GAME_SAVE_VERSION` 2 (js/game/constants.js). Version 5 (the moderator timers) adds `settings.timers` and the
+ * `timer` record; the game inside is unchanged (the engine knows nothing of the timers).
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export const gameState = {
     version: SAVE_VERSION,
@@ -19,7 +20,9 @@ export const gameState = {
     // welcome, setup, reveal, or (from the last role card on) the phase of the rules engine for `game`. Re-derived from
     // the engine after every action and every undo, so the two can never disagree.
     phase: 'welcome',
-    settings: { playersCount: DEFAULT_PLAYERS_COUNT },
+    // App-level settings, not rules of the engine. `timers` is { enabled, speakSeconds, defenseSeconds }: the setup form's
+    // choice, kept for the whole game (and saved with it) and put back to the defaults by a new game.
+    settings: { playersCount: DEFAULT_PLAYERS_COUNT, timers: { ...DEFAULT_TIMERS } },
     // Unused since step 3A: the players of a game are inside the game object itself (the rules engine owns them).
     players: [],
     // The game of the rules engine (js/game/), plain JSON, or null while there is none. Only app/ and ui/ read it
@@ -27,7 +30,11 @@ export const gameState = {
     game: null,
     // How many players have already seen their role in the reveal phase: the index of the player whose
     // hand-off gate comes next. No secret in it.
-    reveal: { index: 0 }
+    reveal: { index: 0 },
+    // The moderator timer of the day or defense screen (ui/timerModel.js), or null: { key, order, index, total,
+    // remaining, running, finished, allDone }. Saved with the game so a reload comes back to the same speaker and the same
+    // seconds, but always paused (a restored record is never running). It is not a game action: undo does not touch it.
+    timer: null
 };
 
 /**

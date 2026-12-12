@@ -6,10 +6,14 @@
  */
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
+import { DEFAULT_TIMERS } from '../../js/core/config.js';
 import { SAVE_VERSION, gameState } from '../../js/core/state.js';
 import { CONTINUE, END, check, eight, eightGodfather, kill, newGame, play, save, votes } from './helpers/gameKit.mjs';
 import { installFakeEnv } from './helpers/fakeEnv.mjs';
 import { useGameHarness } from './helpers/harness.mjs';
+
+/** A record with no timers in its settings comes back with the defaults. */
+const DEFAULT_TIMERS_COPY = { ...DEFAULT_TIMERS };
 
 const env = installFakeEnv();
 const { SAVE_KEY, persist } = await import('../../js/core/storage.js');
@@ -35,7 +39,7 @@ describe('loadSavedGame: a good save', () => {
     it('gives back the game, the phase and the reveal index of a game saved in the reveal phase', () => {
         const game = eight();
         store(game, { phase: 'reveal', index: 5 });
-        assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game, revealIndex: 5 });
+        assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game, revealIndex: 5, timers: DEFAULT_TIMERS_COPY, timer: null });
         assert.equal(saved.hasSavedGame(), true);
     });
 
@@ -89,7 +93,7 @@ describe('loadSavedGame: a good save', () => {
             gameState.phase = 'reveal';
             gameState.reveal.index = count - 1;
             persist();
-            assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game: gameState.game, revealIndex: count - 1 }, `${count} players`);
+            assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game: gameState.game, revealIndex: count - 1, timers: gameState.settings.timers, timer: null }, `${count} players`);
         }
     });
 

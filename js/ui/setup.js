@@ -1,12 +1,14 @@
 /**
- * Setup screen: the players-count field, one name field per player, the four rules of the game and the button
- * that deals the roles. This file reads and writes the page; what a name may be, the default names and what the
- * rules engine's refusals mean live in `ui/setupModel.js` (pure, tested without a page).
+ * Setup screen: the players-count field, one name field per player, the four rules of the game, the timers (a switch
+ * and, while it is on, two seconds fields) and the button that deals the roles. This file reads and writes the page;
+ * what a name may be, the default names and what the rules engine's refusals mean live in `ui/setupModel.js` (pure,
+ * tested without a page).
  *
  * Nothing here is remembered between games: the form starts from its defaults every time (`resetSetupForm`).
  */
 
-import { DEFAULT_PLAYERS_COUNT, RULES } from '../core/config.js';
+import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS, RULES } from '../core/config.js';
+import { dispatch } from '../core/dispatch.js';
 import { gameState } from '../core/state.js';
 import { flagFieldError, showToast } from './feedback.js';
 import { formatNumber, t } from '../i18n/index.js';
@@ -76,7 +78,148 @@ export function updateSetupLimitHints() {
     if (playersHint) playersHint.textContent = t('setup.limit.players', { min: formatNumber(RULES.players.min), max: formatNumber(RULES.players.max) });
     const namesHint = document.getElementById('names-limit-hint');
     if (namesHint) namesHint.textContent = t('setup.limit.names', { max: formatNumber(MAX_NAME_LENGTH) });
+    relocalizeTimerFields();
     syncGodfatherSwitch();
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The timers
+// ---------------------------------------------------------------------------------------------------
+
+/**
+ * The two seconds fields that appear while the Timers switch is on. They are made when the switch is turned on and
+ * REMOVED when it is turned off (they are not hidden: with timers off they are not in the page at all).
+ */
+const TIMER_FIELDS = Object.freeze([
+    { kind: 'speak', setting: 'speakSeconds', range: 'speakSeconds', id: 'setup-timer-speak', hintId: 'timer-speak-hint', label: 'setup.timers.speak.label', error: 'setup.error.timerSpeak' },
+    { kind: 'defense', setting: 'defenseSeconds', range: 'defenseSeconds', id: 'setup-timer-defense', hintId: 'timer-defense-hint', label: 'setup.timers.defense.label', error: 'setup.error.timerDefense' }
+]);
+
+const timerFieldDef = (kind) => TIMER_FIELDS.find((def) => def.kind === kind) ?? null;
+
+/**
+ * The whole number of seconds a timer field's text stands for, or NaN: the same reading as the players-count field
+ * (Latin, Persian or Arabic-Indic digits, spaces and invisible marks around them ignored; anything else is NaN).
+ */
+export function parseSeconds(text) {
+    return parsePlayersCount(text);
+}
+
+/** True for a number of seconds inside `range` ({ min, max }): a whole number, limits included. */
+export function isValidSeconds(value, range) {
+    return Number.isInteger(value) && value >= range.min && value <= range.max;
+}
+
+function timerFieldError(def) {
+    const range = RULES[def.range];
+    return t(def.error, { min: formatNumber(range.min), max: formatNumber(range.max) });
+}
+
+function labelTimerField(def, group) {
+    const range = RULES[def.range];
+    const [label, , hint] = Array.from(group.children);
+    label.textContent = t(def.label);
+    hint.textContent = t('setup.limit.seconds', { min: formatNumber(range.min), max: formatNumber(range.max) });
+}
+
+function createTimerField(def) {
+    const group = document.createElement('div');
+    group.className = 'input-group';
+    group.dataset.timerField = def.kind;
+    const label = document.createElement('label');
+    label.setAttribute('for', def.id);
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = def.id;
+    input.className = 'input-control';
+    input.setAttribute('inputmode', 'numeric');
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('aria-describedby', def.hintId);
+    input.value = String(gameState.settings.timers[def.setting]);
+    // Like the players-count field: the check runs when the browser says the person is done typing (`change`).
+    input.addEventListener('change', () => dispatch({ type: 'SET_TIMER_SECONDS', payload: def.kind }));
+    const hint = document.createElement('div');
+    hint.id = def.hintId;
+    hint.className = 'field-hint';
+    group.appendChild(label);
+    group.appendChild(input);
+    group.appendChild(hint);
+    labelTimerField(def, group);
+    return group;
+}
+
+/** The Timers switch is on (the page's word; the saved setting when the page has no switch). */
+function timersSwitchOn() {
+    const box = document.getElementById('setup-timers');
+    return box ? box.checked : gameState.settings.timers.enabled === true;
+}
+
+/** Make the fields match the switch: on, both fields exist (made from the saved seconds); off, there are none. */
+export function syncTimerFields() {
+    const container = document.getElementById('setup-timer-fields');
+    if (!container) return;
+    if (!timersSwitchOn()) {
+        container.replaceChildren();
+        return;
+    }
+    if (container.children.length === TIMER_FIELDS.length) return;
+    container.replaceChildren(...TIMER_FIELDS.map(createTimerField));
+}
+
+/** After a language change: the labels and limit hints of the fields that exist are written again. */
+function relocalizeTimerFields() {
+    const container = document.getElementById('setup-timer-fields');
+    if (!container) return;
+    Array.from(container.children).forEach((group) => {
+        const def = timerFieldDef(group.dataset.timerField);
+        if (def) labelTimerField(def, group);
+    });
+}
+
+/**
+ * Check one timer field. A valid number is written back in plain digits and saved in `gameState.settings.timers`;
+ * an invalid one leaves the saved number as it was and is pointed out like a bad players count (a toast, and the field
+ * is pulsed and focused). Nothing a person typed is ever clamped into range for them.
+ */
+function validateTimerField(def) {
+    const field = document.getElementById(def.id);
+    if (!field) return true;
+    const seconds = parseSeconds(field.value);
+    if (!isValidSeconds(seconds, RULES[def.range])) {
+        flagFieldError(def.id, timerFieldError(def));
+        return false;
+    }
+    field.value = String(seconds);
+    gameState.settings.timers[def.setting] = seconds;
+    return true;
+}
+
+/** A timer field was changed (`kind` is 'speak' or 'defense'): check it. */
+export function applyTimerSecondsChange(kind) {
+    const def = timerFieldDef(kind);
+    return def ? validateTimerField(def) : false;
+}
+
+/** The Timers switch was flipped: save it and show or remove the two fields. */
+export function applyTimersSwitchChange() {
+    gameState.settings.timers.enabled = timersSwitchOn();
+    syncTimerFields();
+}
+
+/**
+ * Check the timers part of the form before dealing: with the switch off the settings carry `enabled: false` (the
+ * seconds are kept, so switching on again shows them); with it on, both fields must be valid (the first bad one is
+ * pointed out) and are saved with `enabled: true`. Returns false when something was pointed out.
+ */
+export function validateAndSaveTimers() {
+    const enabled = timersSwitchOn();
+    gameState.settings.timers.enabled = enabled;
+    if (!enabled) return true;
+    syncTimerFields();
+    for (const def of TIMER_FIELDS) {
+        if (!validateTimerField(def)) return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -209,6 +352,12 @@ export function resetSetupForm() {
     if (defense) defense.checked = FORM_DEFAULT_RULES.defense;
     const godfather = document.getElementById('setup-godfather');
     if (godfather) godfather.checked = FORM_DEFAULT_RULES.godfather;
+    const timers = document.getElementById('setup-timers');
+    if (timers) timers.checked = DEFAULT_TIMERS.enabled;
+    gameState.settings.timers = { ...DEFAULT_TIMERS };
+    const timerFields = document.getElementById('setup-timer-fields');
+    if (timerFields) timerFields.replaceChildren();
+    syncTimerFields();
     syncGodfatherSwitch();
 }
 
@@ -235,10 +384,13 @@ export function prepareDeal() {
     syncNameInputs(count);
     syncGodfatherSwitch();
     const result = dealGame(readNames(), readRulesFromForm());
-    if (result.ok) return result.game;
-    const { message, target } = result.problem;
-    const id = fieldIdFor(target);
-    if (id) flagFieldError(id, message);
-    else showToast(message);
-    return null;
+    if (!result.ok) {
+        const { message, target } = result.problem;
+        const id = fieldIdFor(target);
+        if (id) flagFieldError(id, message);
+        else showToast(message);
+        return null;
+    }
+    // The timers come last, in the order of the form (the names are above them): a bad number stops the deal.
+    return validateAndSaveTimers() ? result.game : null;
 }

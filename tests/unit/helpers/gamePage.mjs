@@ -27,6 +27,8 @@ export const GAME_IDS = [
     'btn-morning-notes',
     'morning-notes',
     'morning-notes-list',
+    'timer-slot-day',
+    'timer-slot-defense',
     'day-quorum',
     'vote-list',
     'btn-vote-close',
@@ -69,7 +71,7 @@ export function buildPage(env) {
         modal.classList.add('modal-overlay', 'hidden');
         modal.querySelectorAll = () => [];
     }
-    for (const id of ['confirm-modal-title', 'confirm-modal-text', 'main-content-root', 'toast-container', 'reveal-progress', 'reveal-gate-title', 'btn-reveal-show', 'btn-reveal-hide', 'reveal-card-body', 'reveal-live', 'players-limit-hint', 'names-limit-hint', 'godfather-hint', 'setup-names', ...GAME_IDS]) byId(id);
+    for (const id of ['confirm-modal-title', 'confirm-modal-text', 'main-content-root', 'toast-container', 'reveal-progress', 'reveal-gate-title', 'btn-reveal-show', 'btn-reveal-hide', 'reveal-card-body', 'reveal-live', 'players-limit-hint', 'names-limit-hint', 'godfather-hint', 'setup-names', 'setup-timer-fields', ...GAME_IDS]) byId(id);
     byId('btn-undo').disabled = true;
     byId('btn-night-confirm').disabled = true;
     byId('setup-players-count').value = '8';
@@ -77,6 +79,7 @@ export function buildPage(env) {
     byId('setup-godfather').checked = false;
     byId('setup-reveal-death').checked = true;
     byId('setup-defense').checked = true;
+    byId('setup-timers').checked = true;
     document.body = new FakeElement('body', 'body');
     document.documentElement = { lang: 'fa', dir: 'rtl', classList: { remove() {} } };
 }

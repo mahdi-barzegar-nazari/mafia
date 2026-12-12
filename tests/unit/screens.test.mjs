@@ -129,7 +129,7 @@ describe('the welcome screen', () => {
     });
 });
 
-describe('the setup screen: the players, the four rules and the deal button', () => {
+describe('the setup screen: the players, the four rules, the timers switch and the deal button', () => {
     const controls = within(setup).filter((el) => CONTROLS.has(el.tag));
 
     it('has exactly these controls, in this order (the name fields are made by JS, one per player)', () => {
@@ -143,6 +143,8 @@ describe('the setup screen: the players, the four rules and the deal button', ()
             'input#setup-reveal-death',
             'button#btn-info-defense',
             'input#setup-defense',
+            'button#btn-info-timers',
+            'input#setup-timers',
             'button#btn-deal',
             'button#btn-back-welcome-2'
         ]);
@@ -419,7 +421,7 @@ describe('the page as a whole', () => {
 
     it('the catalogs hold the texts of these screens and the shell, and no key of the old moderator screen', () => {
         const prefixes = new Set(Object.keys(fa).map((key) => key.split('.')[0]));
-        assert.deepEqual([...prefixes].sort(), ['a11y', 'confirm', 'day', 'defense', 'dusk', 'ended', 'game', 'header', 'info', 'install', 'meta', 'modal', 'morning', 'names', 'night', 'reveal', 'revote', 'role', 'setup', 'theme', 'time', 'toast', 'vote', 'welcome']);
+        assert.deepEqual([...prefixes].sort(), ['a11y', 'confirm', 'day', 'defense', 'dusk', 'ended', 'game', 'header', 'info', 'install', 'meta', 'modal', 'morning', 'names', 'night', 'reveal', 'revote', 'role', 'setup', 'theme', 'time', 'timer', 'toast', 'vote', 'welcome']);
         assert.deepEqual(Object.keys(en).map((key) => key.split('.')[0]).filter((p) => !prefixes.has(p)), []);
     });
 });

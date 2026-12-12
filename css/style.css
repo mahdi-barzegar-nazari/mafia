@@ -622,6 +622,30 @@ select.input-control { min-height: 44px; }
 .defender-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 700; font-size: 0.95rem; }
 .defender-votes { flex: none; color: var(--text-secondary); font-size: 0.85rem; font-weight: 700; }
 
+/* The defender whose turn it is: a heavier border, a tinted row and a FILLED order number (a shape, not only a colour);
+   the list item also carries aria-current. */
+.defender-item.is-speaking { border-color: var(--brand-primary); background: color-mix(in srgb, var(--brand-primary) 16%, var(--surface-input)); box-shadow: inset 0 0 0 1px var(--brand-primary); }
+.defender-item.is-speaking .defender-order { background: var(--brand-primary); color: var(--bg-body); }
+
+/* The moderator timer (day and defense): one compact panel above the screen's own text so the vote rows stay near the top. The
+   slot is empty (display: none) whenever timers are off or the screen has none. Colours are theme tokens; "danger"
+   (the last 10 seconds) and "finished" (time is up) change the border and the tint, and "time is up" is also written out. */
+.timer-slot:empty { display: none; }
+.timer-panel { margin-bottom: 12px; padding: 10px 12px; text-align: start; background: var(--surface-input); border: 1px solid var(--border-glow); border-radius: 16px; }
+.timer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.timer-who { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.timer-count { color: var(--text-secondary); font-size: 0.75rem; font-weight: 500; }
+.timer-name { min-width: 0; overflow-wrap: anywhere; color: var(--text-primary); font-size: 1rem; font-weight: 800; }
+.timer-clock { flex: none; color: var(--text-primary); font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.timer-status { margin: 6px 0 0; color: var(--text-primary); font-size: 0.95rem; font-weight: 800; text-align: start; }
+.timer-status:empty { display: none; }
+.timer-actions { display: flex; gap: 6px; margin-top: 10px; }
+.timer-btn { flex: 1 1 0; min-width: 0; width: auto; min-height: 44px; margin: 0; padding: 6px 4px; font-size: 0.8rem; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.timer-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.timer-btn[aria-disabled="true"]:active { transform: none; }
+.timer-panel.is-danger { border-color: var(--brand-rose); background: color-mix(in srgb, var(--brand-rose) 14%, var(--surface-input)); box-shadow: inset 0 0 0 1px var(--brand-rose); }
+.timer-panel.is-finished { border-color: var(--brand-rose); background: color-mix(in srgb, var(--brand-rose) 24%, var(--surface-input)); box-shadow: inset 0 0 0 2px var(--brand-rose); }
+
 /* The chrome: the players panel, then the two quiet buttons. */
 .game-chrome { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border-glow); }
 .players-panel h3 { font-size: 1rem; }

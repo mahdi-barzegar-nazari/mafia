@@ -519,6 +519,7 @@ select.input-control { min-height: 44px; }
 .label-with-info { justify-content: flex-start; gap: 6px; }
 .info-btn {
     background: none; border: none; color: var(--brand-primary);
+    color: color-mix(in srgb, var(--brand-primary) 70%, var(--text-primary));
     font-size: 0.95rem; cursor: pointer; padding: 4px; line-height: 1; border-radius: 50%;
     min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; flex: none;
     touch-action: manipulation;

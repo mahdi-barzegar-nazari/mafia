@@ -30,7 +30,7 @@ export const HAND_OFF_GUARD_MS = 800;
  * in the translation catalogs as `info.<key>.title` and `info.<key>.text`; `showInfoModal` (core/dispatch.js) reads
  * them with `t()` and ignores any other key.
  */
-export const INFO_KEYS = Object.freeze(['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers']);
+export const INFO_KEYS = Object.freeze(['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'debt']);
 
 /**
  * The limits of the setup form. `players` is a rule of the game; `speakSeconds` and `defenseSeconds` are the legal
@@ -47,11 +47,12 @@ export const RULES = {
 export const DEFAULT_PLAYERS_COUNT = 8;
 
 /**
- * The timers of the setup form before anything is changed: on, a minute per speaker and a minute of defense. This is
- * the shape of `gameState.settings.timers` (see core/state.js); both numbers are whole seconds inside their range in
- * `RULES`.
+ * The timers of the setup form before anything is changed: on, a minute per speaker, a minute of defense and overtime
+ * debt on (`debt`: the day speaking timer keeps counting below 0 and the overtime is taken off that player's next turn;
+ * it has no effect on the defense timer). This is the shape of `gameState.settings.timers` (see core/state.js); both
+ * numbers are whole seconds inside their range in `RULES`.
  */
-export const DEFAULT_TIMERS = Object.freeze({ enabled: true, speakSeconds: 60, defenseSeconds: 60 });
+export const DEFAULT_TIMERS = Object.freeze({ enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
 
 export const THEME_COLORS = {
     default: '#090d16',

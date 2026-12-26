@@ -1,6 +1,6 @@
 /**
  * Setup screen: the players-count field, one name field per player, the four rules of the game, the timers (a switch
- * and, while it is on, two seconds fields) and the button that deals the roles. This file reads and writes the page;
+ * and, while it is on, two seconds fields and the overtime-debt switch) and the button that deals the roles. This file reads and writes the page;
  * what a name may be, the default names and what the rules engine's refusals mean live in `ui/setupModel.js` (pure,
  * tested without a page).
  *
@@ -8,7 +8,7 @@
  */
 
 import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS, RULES } from '../core/config.js';
-import { dispatch } from '../core/dispatch.js';
+import { dispatch, showInfoModal } from '../core/dispatch.js';
 import { gameState } from '../core/state.js';
 import { flagFieldError, showToast } from './feedback.js';
 import { formatNumber, t } from '../i18n/index.js';
@@ -87,8 +87,9 @@ export function updateSetupLimitHints() {
 // ---------------------------------------------------------------------------------------------------
 
 /**
- * The two seconds fields that appear while the Timers switch is on. They are made when the switch is turned on and
- * REMOVED when it is turned off (they are not hidden: with timers off they are not in the page at all).
+ * The two seconds fields that appear while the Timers switch is on, and (after them) the overtime-debt switch. They
+ * are made when the switch is turned on and REMOVED when it is turned off (they are not hidden: with timers off they
+ * are not in the page at all).
  */
 const TIMER_FIELDS = Object.freeze([
     { kind: 'speak', setting: 'speakSeconds', range: 'speakSeconds', id: 'setup-timer-speak', hintId: 'timer-speak-hint', label: 'setup.timers.speak.label', error: 'setup.error.timerSpeak' },
@@ -148,13 +149,72 @@ function createTimerField(def) {
     return group;
 }
 
+/** The words of the overtime-debt row (its label and the accessible name of its help button), in the active language. */
+function labelDebtRow(row) {
+    const [wrap] = Array.from(row.children);
+    const [label, info] = Array.from(wrap.children);
+    label.textContent = t('setup.debt.label');
+    info.setAttribute('aria-label', t('a11y.infoButton'));
+}
+
+/**
+ * The overtime-debt switch, built like the other options of the form (a label, the (i) button of the help modal, a
+ * switch) and filled from the saved setting. The page's own buttons were bound at start-up, so the two controls of a
+ * row that is made later bind themselves.
+ */
+function createDebtRow() {
+    const row = document.createElement('div');
+    row.className = 'toggle-item';
+    row.dataset.timerField = 'debt';
+    const wrap = document.createElement('div');
+    wrap.className = 'toggle-label-wrap';
+    const label = document.createElement('span');
+    label.id = 'lbl-debt';
+    const info = document.createElement('button');
+    info.type = 'button';
+    info.id = 'btn-info-debt';
+    info.className = 'info-btn';
+    info.dataset.info = 'debt';
+    info.setAttribute('aria-labelledby', 'lbl-debt btn-info-debt');
+    info.setAttribute('aria-haspopup', 'dialog');
+    info.textContent = '\u2139\uFE0F';
+    info.onclick = () => showInfoModal('debt');
+    wrap.appendChild(label);
+    wrap.appendChild(info);
+    const switchLabel = document.createElement('label');
+    switchLabel.className = 'switch';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = 'setup-debt';
+    input.setAttribute('aria-labelledby', 'lbl-debt');
+    input.checked = gameState.settings.timers.debt === true;
+    input.addEventListener('change', () => dispatch({ type: 'SET_TIMER_DEBT' }));
+    const slider = document.createElement('span');
+    slider.className = 'slider';
+    switchLabel.appendChild(input);
+    switchLabel.appendChild(slider);
+    row.appendChild(wrap);
+    row.appendChild(switchLabel);
+    labelDebtRow(row);
+    return row;
+}
+
 /** The Timers switch is on (the page's word; the saved setting when the page has no switch). */
 function timersSwitchOn() {
     const box = document.getElementById('setup-timers');
     return box ? box.checked : gameState.settings.timers.enabled === true;
 }
 
-/** Make the fields match the switch: on, both fields exist (made from the saved seconds); off, there are none. */
+/** The overtime-debt switch is on (the page's word; the saved setting when the page has no such switch). */
+function debtSwitchOn() {
+    const box = document.getElementById('setup-debt');
+    return box ? box.checked : gameState.settings.timers.debt === true;
+}
+
+/**
+ * Make the fields match the switch: on, the two seconds fields and the overtime-debt switch exist (made from the saved
+ * settings); off, there are none.
+ */
 export function syncTimerFields() {
     const container = document.getElementById('setup-timer-fields');
     if (!container) return;
@@ -162,8 +222,8 @@ export function syncTimerFields() {
         container.replaceChildren();
         return;
     }
-    if (container.children.length === TIMER_FIELDS.length) return;
-    container.replaceChildren(...TIMER_FIELDS.map(createTimerField));
+    if (container.children.length === TIMER_FIELDS.length + 1) return;
+    container.replaceChildren(...TIMER_FIELDS.map(createTimerField), createDebtRow());
 }
 
 /** After a language change: the labels and limit hints of the fields that exist are written again. */
@@ -171,6 +231,10 @@ function relocalizeTimerFields() {
     const container = document.getElementById('setup-timer-fields');
     if (!container) return;
     Array.from(container.children).forEach((group) => {
+        if (group.dataset.timerField === 'debt') {
+            labelDebtRow(group);
+            return;
+        }
         const def = timerFieldDef(group.dataset.timerField);
         if (def) labelTimerField(def, group);
     });
@@ -200,16 +264,22 @@ export function applyTimerSecondsChange(kind) {
     return def ? validateTimerField(def) : false;
 }
 
-/** The Timers switch was flipped: save it and show or remove the two fields. */
+/** The Timers switch was flipped: save it and show or remove the fields (the two seconds and the overtime-debt switch). */
 export function applyTimersSwitchChange() {
     gameState.settings.timers.enabled = timersSwitchOn();
     syncTimerFields();
 }
 
+/** The overtime-debt switch was flipped: save it (it exists only while Timers is on). */
+export function applyDebtSwitchChange() {
+    gameState.settings.timers.debt = debtSwitchOn();
+}
+
 /**
  * Check the timers part of the form before dealing: with the switch off the settings carry `enabled: false` (the
- * seconds are kept, so switching on again shows them); with it on, both fields must be valid (the first bad one is
- * pointed out) and are saved with `enabled: true`. Returns false when something was pointed out.
+ * seconds and the debt choice are kept, so switching on again shows them); with it on, both fields must be valid (the
+ * first bad one is pointed out) and are saved with `enabled: true`, together with the overtime-debt switch. Returns
+ * false when something was pointed out.
  */
 export function validateAndSaveTimers() {
     const enabled = timersSwitchOn();
@@ -219,6 +289,7 @@ export function validateAndSaveTimers() {
     for (const def of TIMER_FIELDS) {
         if (!validateTimerField(def)) return false;
     }
+    gameState.settings.timers.debt = debtSwitchOn();
     return true;
 }
 

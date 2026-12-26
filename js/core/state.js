@@ -10,9 +10,11 @@ import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS } from './config.js';
  * `phase` can be: after the reveal it is the engine's own phase, and the temporary `moderator` phase is gone.
  * Version 4 (the vote and night rules fix) adds the engine phases `defense` and `revote`, and the game inside is of
  * `GAME_SAVE_VERSION` 2 (js/game/constants.js). Version 5 (the moderator timers) adds `settings.timers` and the
- * `timer` record; the game inside is unchanged (the engine knows nothing of the timers).
+ * `timer` record; the game inside is unchanged (the engine knows nothing of the timers). Version 6 (overtime debt for
+ * the speaking timer) adds `settings.timers.debt` and `debts`, and the timer record gets `base` (the seconds setting)
+ * beside `total` (now the allowance of the speaker whose turn it is) and may count below 0.
  */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export const gameState = {
     version: SAVE_VERSION,
@@ -20,8 +22,8 @@ export const gameState = {
     // welcome, setup, reveal, or (from the last role card on) the phase of the rules engine for `game`. Re-derived from
     // the engine after every action and every undo, so the two can never disagree.
     phase: 'welcome',
-    // App-level settings, not rules of the engine. `timers` is { enabled, speakSeconds, defenseSeconds }: the setup form's
-    // choice, kept for the whole game (and saved with it) and put back to the defaults by a new game.
+    // App-level settings, not rules of the engine. `timers` is { enabled, speakSeconds, defenseSeconds, debt }: the setup
+    // form's choice, kept for the whole game (and saved with it) and put back to the defaults by a new game.
     settings: { playersCount: DEFAULT_PLAYERS_COUNT, timers: { ...DEFAULT_TIMERS } },
     // Unused since step 3A: the players of a game are inside the game object itself (the rules engine owns them).
     players: [],
@@ -31,10 +33,15 @@ export const gameState = {
     // How many players have already seen their role in the reveal phase: the index of the player whose
     // hand-off gate comes next. No secret in it.
     reveal: { index: 0 },
-    // The moderator timer of the day or defense screen (ui/timerModel.js), or null: { key, order, index, total,
-    // remaining, running, finished, allDone }. Saved with the game so a reload comes back to the same speaker and the same
-    // seconds, but always paused (a restored record is never running). It is not a game action: undo does not touch it.
-    timer: null
+    // The moderator timer of the day or defense screen (ui/timerModel.js), or null: { key, order, index, base, total,
+    // remaining, running, finished, allDone } (`total` is the allowance of the speaker whose turn it is, `remaining` can be
+    // below 0 in overtime). Saved with the game so a reload comes back to the same speaker and the same seconds, but always
+    // paused (a restored record is never running). It is not a game action: undo does not touch it.
+    timer: null,
+    // The overtime debts of the day speaking timer, kept for the whole game: { playerId: seconds }, each a whole number
+    // below 0 (a debt; a player with no entry has none). Only the Next button of the timer changes it; saved with the
+    // game, cleared by a new game, never touched by undo (it is not a game action).
+    debts: {}
 };
 
 /**

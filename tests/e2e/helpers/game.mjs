@@ -300,11 +300,12 @@ export async function dealGame(page, lang, count = 8, { godfather = count >= 6, 
     if (doctorSelfSave) await page.selectOption('#setup-doctor-save', doctorSelfSave);
     if (revealRoleOnDeath !== undefined) await setSwitch(page, 'setup-reveal-death', revealRoleOnDeath);
     if (defense !== undefined) await setSwitch(page, 'setup-defense', defense);
-    // `timers`: { enabled, speak, defense } (seconds); what is left out stays at the form's default.
+    // `timers`: { enabled, speak, defense, debt } (seconds, and the overtime-debt switch); what is left out stays at the form's default.
     if (timers !== undefined) {
         await setSwitch(page, 'setup-timers', timers.enabled !== false);
         if (timers.speak !== undefined) await setSeconds(page, '#setup-timer-speak', timers.speak);
         if (timers.defense !== undefined) await setSeconds(page, '#setup-timer-defense', timers.defense);
+        if (timers.debt !== undefined) await setSwitch(page, 'setup-debt', timers.debt);
     }
     await deal(page);
     return savedPlayers(page);

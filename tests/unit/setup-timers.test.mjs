@@ -1,6 +1,7 @@
 /**
  * The timers part of the setup form (ui/setup.js): a switch (on by default) and, while it is on, two seconds fields
- * (speaking time per player, defense time) with the limits 15 to 300 from `RULES`. A field is judged like the
+ * (speaking time per player, defense time) with the limits 15 to 300 from `RULES`, and the overtime-debt switch (on by
+ * default, with its own (i) help button, made and removed together with the two fields). A field is judged like the
  * players-count field: Latin, Persian and Arabic-Indic digits are read, a bad value is pointed out (a toast, the field
  * is marked and focused) and is never clamped into range for the person, and a bad value stops the deal. With the
  * switch off the fields are not in the page and the settings carry `enabled: false`.
@@ -51,7 +52,17 @@ afterEach(() => setLang(DEFAULT_LANG));
 const box = () => env.el('setup-timers');
 const speak = () => document.getElementById('setup-timer-speak');
 const defense = () => document.getElementById('setup-timer-defense');
-const fields = () => env.el('setup-timer-fields').children;
+/** Everything the Timers switch brings: the two seconds fields and the overtime-debt switch. */
+const rows = () => env.el('setup-timer-fields').children;
+/** The two seconds fields. */
+const fields = () => rows().filter((row) => row.dataset.timerField !== 'debt');
+/** The overtime-debt row of the form, or null; and its parts. */
+const debtRow = () => rows().find((row) => row.dataset.timerField === 'debt') ?? null;
+const debtBox = () => document.getElementById('setup-debt');
+const flipDebt = (on) => {
+    debtBox().checked = on;
+    form.applyDebtSwitchChange();
+};
 const toasts = () => env.toasts();
 const flip = (on) => {
     box().checked = on;
@@ -65,9 +76,9 @@ const typeInto = (kind, text) => {
 };
 
 describe('the defaults', () => {
-    it('timers are ON, a minute of speaking and a minute of defense', () => {
-        assert.deepEqual(DEFAULT_TIMERS, { enabled: true, speakSeconds: 60, defenseSeconds: 60 });
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60 });
+    it('timers are ON, a minute of speaking and a minute of defense, overtime debt on', () => {
+        assert.deepEqual(DEFAULT_TIMERS, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
         assert.equal(box().checked, true);
     });
 
@@ -183,7 +194,7 @@ describe('dealing with timers on', () => {
         defense().value = '45';
         const game = form.prepareDeal();
         assert.ok(game, 'a game was dealt');
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 90, defenseSeconds: 45 });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 90, defenseSeconds: 45, debt: true });
         assert.equal(speak().value, '90', 'written back in plain digits');
         assert.deepEqual(toasts(), []);
     });
@@ -235,6 +246,9 @@ describe('the switch', () => {
     it('OFF removes both fields from the page (they are not hidden: they are gone) and the settings say enabled: false', () => {
         flip(false);
         assert.equal(fields().length, 0);
+        assert.equal(rows().length, 0, 'the overtime-debt switch goes with them');
+        assert.equal(debtRow(), null);
+        assert.equal(debtBox(), null);
         assert.equal(speak(), null);
         assert.equal(defense(), null);
         assert.equal(gameState.settings.timers.enabled, false);
@@ -244,7 +258,7 @@ describe('the switch', () => {
         flip(false);
         const game = form.prepareDeal();
         assert.ok(game);
-        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60 });
+        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: true });
         assert.deepEqual(toasts(), []);
     });
 
@@ -261,6 +275,7 @@ describe('the switch', () => {
         flip(false);
         flip(true);
         assert.equal(fields().length, 2);
+        assert.equal(rows().length, 3);
         assert.equal(speak().value, '90');
         assert.equal(defense().value, '45');
         assert.equal(gameState.settings.timers.enabled, true);
@@ -270,16 +285,124 @@ describe('the switch', () => {
         flip(true);
         flip(true);
         assert.equal(fields().length, 2);
+        assert.equal(rows().length, 3, 'and not a second overtime-debt switch either');
     });
 
-    it('the form goes back to its defaults for a new game: on, 60 and 60', () => {
+    it('the form goes back to its defaults for a new game: on, 60 and 60, overtime debt on', () => {
         typeInto('speak', '200');
         flip(false);
         form.resetSetupForm();
         assert.equal(box().checked, true);
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60 });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
         assert.equal(fields().length, 2);
         assert.equal(speak().value, '60');
+    });
+});
+
+describe('the overtime-debt switch', () => {
+    it('is on by default, in the page right after the two seconds fields, and holds a name a screen reader can read', () => {
+        assert.equal(rows().length, 3);
+        assert.equal(rows()[2], debtRow(), 'it comes after the speaking and defense fields');
+        const box = debtBox();
+        assert.equal(box.type, 'checkbox');
+        assert.equal(box.checked, true);
+        const [wrap, switchLabel] = debtRow().children;
+        const [label, info] = wrap.children;
+        assert.equal(label.id, 'lbl-debt');
+        assert.equal(label.textContent, 'بدهی اضافه\u200cوقت');
+        assert.equal(box.getAttribute('aria-labelledby'), 'lbl-debt');
+        assert.equal(switchLabel.className, 'switch');
+        assert.equal(debtRow().className, 'toggle-item');
+        assert.equal(info.id, 'btn-info-debt');
+        assert.equal(info.className, 'info-btn');
+        assert.equal(info.dataset.info, 'debt');
+        assert.equal(info.getAttribute('aria-haspopup'), 'dialog');
+        assert.equal(info.getAttribute('aria-labelledby'), 'lbl-debt btn-info-debt');
+        assert.equal(info.getAttribute('aria-label'), 'راهنمای این گزینه');
+    });
+
+    it('its (i) button opens the help text of `debt`, in the language of the page', async () => {
+        const { fa } = await import('../../js/i18n/fa.js');
+        const { en } = await import('../../js/i18n/en.js');
+        const info = debtRow().children[0].children[1];
+        env.el('info-modal-title');
+        env.el('info-modal-desc');
+        recorded.actions.length = 0;
+        info.onclick();
+        assert.equal(env.el('info-modal-title').textContent, fa['info.debt.title']);
+        assert.equal(env.el('info-modal-desc').textContent, fa['info.debt.text']);
+        assert.deepEqual(recorded.actions, [{ type: 'OPEN_MODAL', payload: 'info-modal' }]);
+        setLang('en');
+        info.onclick();
+        assert.equal(env.el('info-modal-title').textContent, en['info.debt.title']);
+    });
+
+    it('listens for `change` only and asks for its own action', () => {
+        assert.deepEqual(Object.keys(debtBox().listeners), ['change']);
+        recorded.actions.length = 0;
+        debtBox().listeners.change[0]();
+        assert.deepEqual(recorded.actions, [{ type: 'SET_TIMER_DEBT' }]);
+    });
+
+    it('flipping it is saved in the timers settings, and only that setting changes', () => {
+        flipDebt(false);
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
+        flipDebt(true);
+        assert.equal(gameState.settings.timers.debt, true);
+    });
+
+    it('is shown only while Timers is on: off removes it from the page, on makes it again from the saved choice', () => {
+        flipDebt(false);
+        flip(false);
+        assert.equal(debtRow(), null);
+        assert.equal(debtBox(), null);
+        flip(true);
+        assert.ok(debtRow());
+        assert.equal(debtBox().checked, false, 'the choice made before is still there');
+        flipDebt(true);
+        flip(false);
+        flip(true);
+        assert.equal(debtBox().checked, true);
+    });
+
+    it('dealing saves the choice together with the timers', () => {
+        flipDebt(false);
+        assert.ok(form.prepareDeal());
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
+    });
+
+    it('with Timers off the deal carries `enabled: false` and the debt choice stays as it was saved', () => {
+        flipDebt(false);
+        flip(false);
+        assert.ok(form.prepareDeal());
+        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: false });
+    });
+
+    it('a bad seconds field stops the deal, and the debt choice is not saved by a refused deal', () => {
+        speak().value = '5';
+        flipDebt(false);
+        gameState.settings.timers.debt = true;
+        assert.equal(form.prepareDeal(), null);
+        assert.equal(gameState.settings.timers.debt, true);
+    });
+
+    it('goes back to on with the rest of the form for a new game', () => {
+        flipDebt(false);
+        form.resetSetupForm();
+        assert.equal(gameState.settings.timers.debt, true);
+        assert.equal(debtBox().checked, true);
+        assert.equal(rows().length, 3);
+    });
+
+    it('its label and the name of its help button follow the language', () => {
+        setLang('en');
+        form.updateSetupLimitHints();
+        const [label, info] = debtRow().children[0].children;
+        assert.equal(label.textContent, 'Overtime debt');
+        assert.equal(info.getAttribute('aria-label'), 'About this option');
+        setLang('fa');
+        form.updateSetupLimitHints();
+        assert.equal(label.textContent, 'بدهی اضافه\u200cوقت');
     });
 });
 
@@ -287,7 +410,7 @@ describe('no code in the text, no Persian in the code', () => {
     it('the labels, hints and errors all come from the catalogs, in both languages', async () => {
         const { fa } = await import('../../js/i18n/fa.js');
         const { en } = await import('../../js/i18n/en.js');
-        for (const key of ['setup.timers.label', 'setup.timers.speak.label', 'setup.timers.defense.label', 'setup.limit.seconds', 'setup.error.timerSpeak', 'setup.error.timerDefense', 'info.timers.title', 'info.timers.text']) {
+        for (const key of ['setup.timers.label', 'setup.timers.speak.label', 'setup.timers.defense.label', 'setup.limit.seconds', 'setup.error.timerSpeak', 'setup.error.timerDefense', 'info.timers.title', 'info.timers.text', 'setup.debt.label', 'info.debt.title', 'info.debt.text']) {
             assert.equal(typeof fa[key], 'string', `fa ${key}`);
             assert.equal(typeof en[key], 'string', `en ${key}`);
         }

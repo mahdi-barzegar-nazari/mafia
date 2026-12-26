@@ -245,13 +245,40 @@ Key order inside the text does not matter. `GAME_SAVE_VERSION` is `2` (version 1
 The app can time the speeches for the moderator. This is **not** part of the rules and not part of this engine: nothing in `js/game/` reads, writes or knows a timer, a time or a number of seconds, `GAME_SAVE_VERSION` stays `2`, and a timer is not an action, so it is not in the action list and not in the undo history. The rules above are the same with timers on, off, running or run out.
 
 - **What they time.** On the **day** screen, one speaking turn for each *living* player, in player order. On the **defense** screen, one turn for each defender, in the order the defense list shows them (`getModeratorView().defenderIds`). The second vote, the night, the morning, the dusk and the end have no timer.
-- **What happens when time is up: nothing.** The countdown stops at 00:00 and the screen says "Time is up" (with one polite announcement for screen readers). It never advances the game, blocks or changes a vote, changes a quorum or an outcome, and it does not count "overtime". The moderator decides what happens next.
-- **The moderator is in control.** One press starts, pauses or resumes the speaker; "Next speaker" gives the next one the full time and stops the clock (start is pressed for each speaker); "Restart" gives the current speaker the full time again. After the last speaker the panel says everyone has spoken.
+- **What happens when time is up: nothing to the game.** With overtime debt off (and always on the defense) the countdown stops at 00:00 and the screen says "Time is up" (with one polite announcement for screen readers). With overtime debt on (the default, day speeches only) it keeps counting into [overtime](#overtime-debt-day-speaking-timer-only). Either way it never advances the game, blocks or changes a vote, changes a quorum or an outcome. The moderator decides what happens next.
+- **The moderator is in control.** One press starts, pauses or resumes the speaker; "Next speaker" gives the next one their allowance (the full time, less any [debt](#overtime-debt-day-speaking-timer-only)) and stops the clock (start is pressed for each speaker); "Restart" gives the current speaker their allowance again. After the last speaker the panel says everyone has spoken.
 - **Defaults and limits** (setup screen). Timers are on by default, with 60 seconds of speaking time per player and 60 seconds of defense. Both numbers are whole seconds from 15 to 300 (`RULES.speakSeconds` and `RULES.defenseSeconds` in `js/core/config.js`); a number outside that range is pointed out, never clamped. With the Timers switch off there are no timer fields and no timer on any screen.
 - **Seconds are counted, never measured.** One tick is one second taken from the countdown; no clock is read. So the time spent paused, with the page hidden or while the page was reloaded is never counted.
 - **Auto-pause on hide.** A running timer pauses when the page goes out of sight (the phone locks, the tab changes, the app is left) and stays paused when it comes back.
 - **Restored as paused.** The timer is saved with the game, so a reload returns to the same speaker with the same seconds left, always paused: it never resumes by itself.
 - **No secrets.** The panel shows a player's name and the time; a role is never read there.
+
+### Overtime debt (day speaking timer only)
+
+A second setup switch, **Overtime debt**, shown only while Timers is on and **on by default** (`settings.timers.debt`). It applies to the **day speaking timer** only: the defense timer is unchanged and still stops at 0, whatever the switch says. With the switch off the timer is exactly the plain one above.
+
+Each player has a **carry**: a whole number of seconds from 0 downwards, a debt. It is kept for the whole game (`gameState.debts`, `{ playerId: carry }`, only the non-zero ones; nobody owes anything at the start). Let `base` be the speaking seconds of the form and `floor` the lowest speaking time the form accepts (`RULES.speakSeconds.min`, 15).
+
+- **Allowance** of a turn, fixed when the speaker's turn starts: `allowance = max(floor, base + carry)`.
+- **Settling**, when the moderator presses **Next speaker** and the speaker leaves: `used = allowance - remaining` (`remaining` may be negative, so `used` can be more than the allowance) and `carry' = min(0, carry + base - used)`.
+
+So going over `base` makes or deepens a debt, spare time pays a debt off first, and **unused time is never kept as credit** (the carry is never above 0). The carry of one player is also never deeper than 3599 seconds, the most a saved game accepts. Examples with `base = 60`:
+
+| carry | allowance | seconds spoken (`used`) | new carry | why |
+| ----- | --------- | ----------------------- | --------- | --- |
+| 0 | 60 | 75 | -15 | 15 seconds over |
+| -15 | 45 | 40 | 0 | 20 under base pays the 15; the 5 spare seconds are not kept |
+| -15 | 45 | 0 (Next without starting) | 0 | the whole base pays the debt |
+| 0 | 60 | 20 | 0 | 40 unused seconds are not carried over |
+| -15 | 45 | 70 | -25 | 10 more over base |
+| -100 | 15 (the floor) | 15 | -55 | the allowance never drops below 15, so a deep debt is paid off slowly |
+
+- **Overtime.** With the switch on, a day timer that reaches 0 does **not** finish: it keeps counting down into negative, one second at a time, and never stops by itself. The panel shows it as a minus sign and MM:SS (for example `-00:15`) in the danger look, with the word "Overtime". The one polite announcement is made when the countdown crosses 0. Overtime is capped at 3599 seconds (`-59:59`): the counting stops there, and only Next or Restart go on.
+- **What does not settle.** Restart gives the current speaker their whole allowance again and drops the overtime of that attempt; it settles nothing. Pausing and resuming settle nothing. Only Next settles, and Next on a speaker who never started settles with `used = 0`. Next on the last speaker settles and ends the segment.
+- **The panel** shows, on the turn of a player with a debt, one small line: the allowance and the debt (for example "Allowance 45 s, debt 15 s").
+- **Who can owe.** Dead players are never in the order, so their carry is simply unused. A new day starts each speaker's turn from the carry they have then.
+- **Saved and restored.** The debts and the setting are saved with the game and survive a reload; the timer still always comes back paused, a page that goes out of sight still pauses it (overtime too), and seconds are still counted one tick at a time, never read from a clock. The record keeps the allowance of the current speaker (`total`) and the `base` seconds apart. Saved data is checked on the way back in: a carry must be a whole number from -3599 to 0 and belong to a player of the game, `remaining` must be at least -3599 (and below 0 only for a day timer with the switch on), and anything illegal falls back to no debt or a fresh timer.
+- **Not an action.** A debt is not a game action: undoing game actions does not change it, a new game clears it, and `js/game/` knows nothing of it.
 
 ## Error codes
 

@@ -21,9 +21,9 @@ import { isGuarded, isHideGuarded, markCardHidden, markCardShown } from '../ui/h
 import { isOfferedTarget, nightModel } from '../ui/nightModel.js';
 import { advanceReveal, playerCount } from '../ui/revealFlow.js';
 import { hasSavedGame, loadSavedGame } from '../ui/savedGame.js';
-import { applyPlayersCountChange, applyTimerSecondsChange, applyTimersSwitchChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
+import { applyDebtSwitchChange, applyPlayersCountChange, applyTimerSecondsChange, applyTimersSwitchChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
 import { THEME_STORAGE_KEY, updateThemeMeta } from '../ui/theme.js';
-import { next as timerNext, restart as timerRestart, toggle as timerToggle } from '../ui/timerModel.js';
+import { passTurn, restart as timerRestart, toggle as timerToggle } from '../ui/timerModel.js';
 import { stepCount, tallyOf, voteModel } from '../ui/voteModel.js';
 import { pauseTimer } from './timerRunner.js';
 
@@ -39,8 +39,16 @@ const VOTE_PHASES = new Set(['day', 'revote']);
 /** The screens that carry a moderator timer (the speeches of the day, the defenses). The record's key starts with the phase. */
 const TIMER_PHASES = new Set(['day', 'defense']);
 
-/** What each timer action does to the record (ui/timerModel.js). */
-const TIMER_MOVES = Object.freeze({ TIMER_TOGGLE: timerToggle, TIMER_NEXT: timerNext, TIMER_RESTART: timerRestart });
+/**
+ * What each timer action does (ui/timerModel.js): `(record, debts, timers)` gives the new `{ record, debts }`. Only Next
+ * changes the debts (it settles the speaker who leaves); toggle and restart (which drops the overtime of the attempt)
+ * settle nothing.
+ */
+const TIMER_MOVES = Object.freeze({
+    TIMER_TOGGLE: (record) => ({ record: timerToggle(record) }),
+    TIMER_NEXT: (record, debts, timers) => passTurn(record, debts, timers),
+    TIMER_RESTART: (record) => ({ record: timerRestart(record) })
+});
 
 /** Open the shared confirm dialog with the "discard the game" texts; `onYes` runs only if the person says yes. */
 function confirmDiscard(onYes) {
@@ -54,6 +62,7 @@ function confirmDiscard(onYes) {
 function discardGame(nextPhase) {
     gameState.game = null;
     gameState.timer = null;
+    gameState.debts = {};
     gameState.reveal = { index: 0 };
     resetScreenSession();
     session.cardHiddenAt = null;
@@ -68,6 +77,7 @@ function startGame(game) {
     const timers = { ...gameState.settings.timers };
     gameState.game = game;
     gameState.timer = null;
+    gameState.debts = {};
     gameState.reveal = { index: 0 };
     resetScreenSession();
     session.cardHiddenAt = null;
@@ -158,6 +168,9 @@ export function handleAction(action) {
         case 'SET_TIMER_SECONDS':
             applyTimerSecondsChange(action.payload);
             break;
+        case 'SET_TIMER_DEBT':
+            applyDebtSwitchChange();
+            break;
         case 'DEAL_GAME': {
             const game = prepareDeal();
             if (!game) break;
@@ -178,6 +191,7 @@ export function handleAction(action) {
             // The timer comes back where it was and ALWAYS stopped (`loadSavedGame` never hands over a running one).
             gameState.settings.timers = saved.timers;
             gameState.timer = saved.timer;
+            gameState.debts = saved.debts;
             // Only the game itself comes back: no card open, no role shown, nothing picked, no votes counted.
             resetScreenSession();
             session.cardHiddenAt = null;
@@ -286,9 +300,11 @@ export function handleAction(action) {
             if (!inGame() || !TIMER_PHASES.has(gameState.phase) || isGuarded()) break;
             const record = gameState.timer;
             if (gameState.settings.timers.enabled !== true || !record || !record.key.startsWith(`${gameState.phase}:`)) break;
-            const moved = TIMER_MOVES[action.type](record);
-            if (moved === record) break;
-            gameState.timer = moved;
+            const moved = TIMER_MOVES[action.type](record, gameState.debts, gameState.settings.timers);
+            if (moved.record === record) break;
+            gameState.timer = moved.record;
+            // Only Next settles a speaker: the new debts come back with the record (unchanged for the other moves).
+            if (moved.debts !== undefined) gameState.debts = moved.debts;
             // Redrawn and saved like every other move; the runner follows the record (see wire.js).
             commitState();
             break;

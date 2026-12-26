@@ -70,6 +70,8 @@
       "بین ۱۵ تا ۳۰۰ ثانیه",
       "زمان دفاع (ثانیه):",
       "بین ۱۵ تا ۳۰۰ ثانیه",
+      "بدهی اضافه‌وقت",
+      "ℹ️",
       "پخش نقش‌ها 🎭",
       "بازگشت"
     ],
@@ -95,7 +97,8 @@
       "button#btn-info-godfather[aria-label]=راهنمای این گزینه",
       "button#btn-info-reveal-death[aria-label]=راهنمای این گزینه",
       "button#btn-info-defense[aria-label]=راهنمای این گزینه",
-      "button#btn-info-timers[aria-label]=راهنمای این گزینه"
+      "button#btn-info-timers[aria-label]=راهنمای این گزینه",
+      "button#btn-info-debt[aria-label]=راهنمای این گزینه"
     ],
     "fields": [
       "setup-players-count#0=8",

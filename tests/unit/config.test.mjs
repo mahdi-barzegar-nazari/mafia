@@ -27,8 +27,8 @@ describe('DEFAULT_PLAYERS_COUNT', () => {
 });
 
 describe('INFO_KEYS', () => {
-    it('are the five options of the form, frozen, and each has a title and a text in both languages', () => {
-        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers']);
+    it('are the six options of the form, frozen, and each has a title and a text in both languages', () => {
+        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'debt']);
         assert.ok(Object.isFrozen(INFO_KEYS));
         for (const [lang, catalog] of [['fa', fa], ['en', en]]) {
             for (const key of INFO_KEYS) {

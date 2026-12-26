@@ -39,7 +39,7 @@ describe('loadSavedGame: a good save', () => {
     it('gives back the game, the phase and the reveal index of a game saved in the reveal phase', () => {
         const game = eight();
         store(game, { phase: 'reveal', index: 5 });
-        assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game, revealIndex: 5, timers: DEFAULT_TIMERS_COPY, timer: null });
+        assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game, revealIndex: 5, timers: DEFAULT_TIMERS_COPY, timer: null, debts: {} });
         assert.equal(saved.hasSavedGame(), true);
     });
 
@@ -93,7 +93,7 @@ describe('loadSavedGame: a good save', () => {
             gameState.phase = 'reveal';
             gameState.reveal.index = count - 1;
             persist();
-            assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game: gameState.game, revealIndex: count - 1, timers: gameState.settings.timers, timer: null }, `${count} players`);
+            assert.deepEqual(saved.loadSavedGame(), { phase: 'reveal', game: gameState.game, revealIndex: count - 1, timers: gameState.settings.timers, timer: null, debts: {} }, `${count} players`);
         }
     });
 

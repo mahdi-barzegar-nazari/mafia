@@ -121,6 +121,7 @@ export const en = {
     'setup.timers.label': 'Timers',
     'setup.timers.speak.label': 'Speaking time per player (seconds):',
     'setup.timers.defense.label': 'Defense time (seconds):',
+    'setup.debt.label': 'Overtime debt',
     'setup.limit.seconds': '{min} to {max} seconds',
     'setup.error.timerSpeak': 'Speaking time must be {min} to {max} seconds!',
     'setup.error.timerDefense': 'Defense time must be {min} to {max} seconds!',
@@ -262,6 +263,9 @@ export const en = {
     'timer.restart': 'Restart',
     'timer.up': 'Time is up',
     'timer.live.up': 'Time is up for {name}',
+    'timer.live.over': 'Time is up for {name}. Overtime is counting.',
+    'timer.overtime': 'Overtime',
+    'timer.debt': 'Allowance {allowance} s, debt {debt} s',
     'timer.allDone': 'Everyone has spoken',
 
     // ---- Defense screen: the players who reached the quorum speak
@@ -296,5 +300,7 @@ export const en = {
     'info.timers.title': '⏱️ Timers',
     'info.timers.text': 'A speaking timer on the day screen and a defense timer on the defense screen, to help the moderator keep time. They change nothing in the game: when time is up the screen only says so, and you decide what happens next. The timer pauses by itself when you leave the app, and a reloaded game always comes back paused.',
     'info.defense.title': '🛡️ Defense before elimination',
-    'info.defense.text': 'When on, every player who reaches the quorum in the first vote defends themselves, then everyone votes again among them. When off, a player who alone has the most votes (and at least the quorum) is eliminated at once; only a tie at the top goes to a defense and a second vote. The quorum is half of the living players, rounded up.'
+    'info.defense.text': 'When on, every player who reaches the quorum in the first vote defends themselves, then everyone votes again among them. When off, a player who alone has the most votes (and at least the quorum) is eliminated at once; only a tie at the top goes to a defense and a second vote. The quorum is half of the living players, rounded up.',
+    'info.debt.title': '⏳ Overtime debt',
+    'info.debt.text': 'When on, the speaking timer on the day screen does not stop at 0: it keeps counting below zero, shown with a minus sign, until you pause it or press Next speaker. Whatever a player goes over their time becomes a debt that is taken off their own next turn (never below the shortest time the form accepts). Time they save pays the debt off first, and unused time is never stored. The defense timer is not affected, and nothing in the game itself changes.'
 };

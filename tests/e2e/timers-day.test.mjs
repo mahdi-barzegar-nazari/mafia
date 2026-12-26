@@ -34,7 +34,8 @@ after(async () => {
 });
 
 const game = (fn, options) => withGame(browser, baseUrl, fn, options);
-const TIMERS = { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 60 } };
+// These tests are about the timer of step T1 (it stops at 0), so overtime debt is off; overtime debt is in timers-debt.test.mjs.
+const TIMERS = { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false } };
 
 /** The first day of the 8-player bot game, with the names the page will show, who is alive, in player order. */
 function firstDay(lang, count = 8) {
@@ -201,7 +202,7 @@ describe('the day timer survives a reload and stops when the page goes away', ()
         const { snapshot, aliveNames } = firstDay('en');
         await game(async (page) => {
             const order = getState(snapshot.game).players.filter((p) => p.alive).map((p) => p.id);
-            const saved = { key: 'day:1', order, index: 2, total: 60, remaining: 33, running: true, finished: false, allDone: false };
+            const saved = { key: 'day:1', order, index: 2, base: 60, total: 60, remaining: 33, running: true, finished: false, allDone: false };
             await resumeOn(page, snapshot.game, TIMERS, saved);
             await holdClock(page);
             const panel = await readTimer(page);
@@ -259,7 +260,7 @@ describe('the day timer survives a reload and stops when the page goes away', ()
     it('the second day has its own record: nothing of the first day\'s speaker or seconds', async () => {
         const secondDay = botGame(8, 'en', 8).filter((s) => s.phase === 'day')[1];
         await game(async (page) => {
-            await resumeOn(page, secondDay.game, TIMERS, { key: 'day:1', order: ['p1', 'p3'], index: 1, total: 60, remaining: 7, running: false, finished: false, allDone: false });
+            await resumeOn(page, secondDay.game, TIMERS, { key: 'day:1', order: ['p1', 'p3'], index: 1, base: 60, total: 60, remaining: 7, running: false, finished: false, allDone: false });
             await holdClock(page);
             const panel = await readTimer(page);
             const alive = getState(secondDay.game).players.filter((p) => p.alive);
@@ -302,7 +303,7 @@ describe('the day timer on a phone', () => {
         const states = [['normal', 45], ['danger', 10], ['finished', 0]];
         await game(async (page) => {
             for (const [state, remaining] of states) {
-                await resumeOn(page, snapshot.game, TIMERS, { key: 'day:1', order, index: 0, total: 60, remaining, running: false, finished: remaining === 0, allDone: false });
+                await resumeOn(page, snapshot.game, TIMERS, { key: 'day:1', order, index: 0, base: 60, total: 60, remaining, running: false, finished: remaining === 0, allDone: false });
                 await holdClock(page);
                 assert.equal((await readTimer(page)).state, state);
                 for (const theme of THEMES) {

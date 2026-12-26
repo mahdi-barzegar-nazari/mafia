@@ -212,7 +212,10 @@ describe('the setup screen: the players, the four rules, the timers switch and t
 
     it('each option has an (i) button that names its own help text and a name a screen reader can read', () => {
         const buttons = within(setup).filter((el) => classesOf(el).includes('info-btn'));
-        assert.deepEqual(buttons.map((b) => b.attrs['data-info']).sort(), [...INFO_KEYS].sort());
+        // The overtime-debt switch is made by ui/setup.js together with the timer fields (it is not in the page while Timers is
+        // off); its own button is tested in setup-timers.test.mjs.
+        assert.deepEqual(buttons.map((b) => b.attrs['data-info']).sort(), INFO_KEYS.filter((key) => key !== 'debt').sort());
+        assert.ok(INFO_KEYS.includes('debt'));
         for (const button of buttons) {
             assert.equal(button.attrs['aria-haspopup'], 'dialog');
             assert.ok(button.attrs['aria-label']);

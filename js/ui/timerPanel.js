@@ -1,7 +1,9 @@
 /**
  * The moderator timer panel of the day screen and the defense screen: who speaks (the name and "Speaker X of N"), the
  * countdown as MM:SS, and three buttons (start / pause / resume, next speaker, restart). It is drawn from
- * `gameState.timer` (ui/timerModel.js) and holds nothing of its own.
+ * `gameState.timer` (ui/timerModel.js) and holds nothing of its own. On the day with overtime debt on, a speaker
+ * who carries a debt gets one small line under the name ("Allowance 45 s, debt 15 s"), and the countdown that goes
+ * below 0 reads "-MM:SS" in the danger look with the word "Overtime".
  *
  *   - The panel exists only while timers are on and the screen has a timer: with timers off, or on any other screen,
  *     the slot it lives in is EMPTY (the panel is not hidden, it is not in the page).
@@ -10,7 +12,7 @@
  *     that was just pressed keeps the keyboard focus. `refreshTimerPanel` is the light one the runner calls every second:
  *     the countdown, the look and the buttons only, it never reads the game.
  *   - The countdown is NOT a live region (it would be read every second). The only announcement is one polite line,
- *     made when the time reaches 0 (`announceTimeUp`).
+ *     made when the time reaches 0 (`announceTimeUp`), with or without overtime after it.
  *   - The buttons keep their place and their focus when they cannot act (they say so with `aria-disabled`, not
  *     `disabled`, so the focus is not thrown away when the time runs out under a finger).
  */
@@ -18,7 +20,7 @@
 import { dispatch } from '../core/dispatch.js';
 import { gameState } from '../core/state.js';
 import { formatNumber, isolate, t } from '../i18n/index.js';
-import { clockText, currentId, panelState } from './timerModel.js';
+import { MAX_OVERTIME, carryOf, clockText, currentId, isOvertime, overtimeOn, panelState } from './timerModel.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -56,8 +58,11 @@ function buildPanel(phase) {
     count.id = 'timer-count';
     const name = element('strong', 'timer-name');
     name.id = 'timer-name';
+    const debt = element('span', 'timer-debt');
+    debt.id = 'timer-debt';
     who.appendChild(count);
     who.appendChild(name);
+    who.appendChild(debt);
     const clock = element('span', 'timer-clock');
     clock.id = 'timer-clock';
     clock.setAttribute('dir', 'ltr');
@@ -85,7 +90,7 @@ function buildPanel(phase) {
     panel.appendChild(status);
     panel.appendChild(actions);
     panel.appendChild(live);
-    parts.set(panel, { who, count, name, clock, status, toggle, next, restart, live });
+    parts.set(panel, { who, count, name, debt, clock, status, toggle, next, restart, live });
     return panel;
 }
 
@@ -104,18 +109,25 @@ function paint(panel, record) {
     const allDone = state === 'allDone';
     p.who.classList.toggle('hidden', allDone);
     p.clock.classList.toggle('hidden', allDone);
+    const overtime = isOvertime(record);
     p.clock.textContent = formatNumber(clockText(record.remaining));
     if (!allDone) p.count.textContent = t('timer.speaker', { n: formatNumber(record.index + 1), total: formatNumber(record.order.length) });
-    p.status.textContent = allDone ? t('timer.allDone') : state === 'finished' ? t('timer.up') : '';
+    p.status.textContent = allDone ? t('timer.allDone') : state === 'finished' ? t('timer.up') : overtime ? t('timer.overtime') : '';
+    if (overtime) panel.dataset.overtime = 'true';
+    else delete panel.dataset.overtime;
+    // The speaker's debt, only where overtime debt works (the day, setting on): their allowance and what they owe.
+    const carry = !allDone && overtimeOn(record, gameState.settings.timers) ? carryOf(gameState.debts, currentId(record)) : 0;
+    p.debt.textContent = carry < 0 ? t('timer.debt', { allowance: formatNumber(record.total), debt: formatNumber(-carry) }) : '';
     const startKey = record.running ? 'timer.pause' : record.finished || record.remaining === record.total ? 'timer.start' : 'timer.resume';
     p.toggle.textContent = t(startKey);
     p.next.textContent = t('timer.next');
     p.restart.textContent = t('timer.restart');
-    setAvailable(p.toggle, !allDone && !record.finished);
+    setAvailable(p.toggle, !allDone && !record.finished && record.remaining > -MAX_OVERTIME);
     setAvailable(p.next, !allDone);
     setAvailable(p.restart, !allDone);
-    // The announcement is only for the moment the time ran out: any other state empties the line.
-    if (state !== 'finished') p.live.textContent = '';
+    // The announcement is only for the moment the time ran out (and stays through the overtime that follows): any
+    // other state empties the line.
+    if (allDone || !(record.finished || record.remaining <= 0)) p.live.textContent = '';
 }
 
 /** Take the panel out of the slot of `phase` (the slot is left empty). */
@@ -176,16 +188,20 @@ export function refreshTimerPanel() {
     }
 }
 
-/** The one polite line for the moment the time ran out: "Time is up for {name}". */
+/**
+ * The one polite line for the moment the time ran out: "Time is up for {name}", or, where the countdown goes on into
+ * overtime, "Time is up for {name}. Overtime is counting.". The runner calls it once, when the seconds reach 0.
+ */
 export function announceTimeUp() {
     const record = gameState.timer;
-    if (!record || !record.finished) return;
+    if (!record || record.allDone || !(record.finished || record.remaining <= 0)) return;
+    const key = record.finished ? 'timer.live.up' : 'timer.live.over';
     for (const phase of Object.keys(SLOT_IDS)) {
         const panel = panelOf(phase);
         if (!panel || !timerFor(phase)) continue;
         const p = parts.get(panel);
         p.live.textContent = '';
-        p.live.textContent = t('timer.live.up', { name: isolate(p.name.textContent) });
+        p.live.textContent = t(key, { name: isolate(p.name.textContent) });
     }
 }
 

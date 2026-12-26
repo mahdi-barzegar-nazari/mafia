@@ -110,7 +110,7 @@ for (const lang of ['fa', 'en']) {
                 await setSeconds(page, SPEAK, 75);
                 await setSeconds(page, DEFENSE, 20);
                 await deal(page);
-                assert.deepEqual((await savedState(page)).settings.timers, { enabled: true, speakSeconds: 75, defenseSeconds: 20 });
+                assert.deepEqual((await savedState(page)).settings.timers, { enabled: true, speakSeconds: 75, defenseSeconds: 20, debt: true });
             }, { lang });
             await game(async (page) => {
                 await goSetup(page);

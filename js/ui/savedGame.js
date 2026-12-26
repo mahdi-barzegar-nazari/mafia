@@ -13,16 +13,17 @@ import { readSavedState } from '../core/storage.js';
 import { getState } from '../game/engine.js';
 import { deserializeGame } from '../game/persistence.js';
 import { sanitizeRevealIndex } from './revealFlow.js';
-import { restoreRecord, restoreTimerSettings } from './timerModel.js';
+import { restoreDebts, restoreRecord, restoreTimerSettings } from './timerModel.js';
 
 /** The phases a saved game can come back to. The welcome and setup screens hold no game, so they are never saved. */
 export const RESUMABLE_PHASES = Object.freeze(['reveal', 'night', 'morning', 'day', 'defense', 'revote', 'dusk', 'ended']);
 
 /**
- * The game that can be resumed: `{ phase, game, revealIndex, timers, timer }`, or null when nothing is saved or what
+ * The game that can be resumed: `{ phase, game, revealIndex, timers, timer, debts }`, or null when nothing is saved or what
  * is saved is not a usable game. `game` is the engine's own, re-validated copy; `revealIndex` is 0 outside the reveal
  * phase. `timers` is the saved timers setting (each field legal, or its default) and `timer` the saved timer record
  * brought into a legal shape and ALWAYS stopped (`running` false), or null: a reload never resumes a countdown.
+ * `debts` are the saved overtime debts of the players of this game, only the legal ones (see `restoreDebts`), or `{}`.
  * `phase` is `'reveal'` for a game saved while the roles were being handed out (that is only possible while the
  * game has no action yet), otherwise the engine's phase of the game. It never throws, whatever storage holds.
  */
@@ -35,16 +36,17 @@ export function loadSavedGame() {
         if (!loaded.ok) return null;
         const count = loaded.game.setup.players.length;
         const timers = restoreTimerSettings(state.settings !== null && typeof state.settings === 'object' ? state.settings.timers : undefined, DEFAULT_TIMERS);
-        const timer = timers.enabled ? restoreRecord(state.timer) : null;
+        const timer = timers.enabled ? restoreRecord(state.timer, timers) : null;
+        const debts = restoreDebts(state.debts, loaded.game.setup.players.map((player) => player.id));
         if (state.phase === 'reveal') {
             if (loaded.game.actions.length > 0) return null;
             const saved = state.reveal;
             const revealIndex = sanitizeRevealIndex(saved !== null && typeof saved === 'object' ? saved.index : undefined, count);
-            return { phase: 'reveal', game: loaded.game, revealIndex, timers, timer: null };
+            return { phase: 'reveal', game: loaded.game, revealIndex, timers, timer: null, debts };
         }
         const derived = getState(loaded.game);
         if (!derived) return null;
-        return { phase: derived.phase, game: loaded.game, revealIndex: 0, timers, timer };
+        return { phase: derived.phase, game: loaded.game, revealIndex: 0, timers, timer, debts };
     } catch (e) {
         return null;
     }

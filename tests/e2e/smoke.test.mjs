@@ -67,7 +67,7 @@ describe('mafia (production build)', () => {
         });
     });
 
-    it('the setup screen shows the players-count field, one name field per player, the four rules, the timers switch and its two fields, the help buttons, "deal roles" and back; no game starts', async () => {
+    it('the setup screen shows the players-count field, one name field per player, the four rules, the timers switch with its two fields and the overtime-debt switch, the help buttons, "deal roles" and back; no game starts', async () => {
         await withPage(async (page) => {
             await page.click('#btn-nav-setup');
             await page.waitForSelector('#screen-setup:not(.hidden)');
@@ -87,6 +87,8 @@ describe('mafia (production build)', () => {
                 'setup-timers',
                 'setup-timer-speak',
                 'setup-timer-defense',
+                'btn-info-debt',
+                'setup-debt',
                 'btn-deal',
                 'btn-back-welcome-2'
             ]);

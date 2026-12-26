@@ -13,7 +13,7 @@ import { en } from '../../js/i18n/en.js';
 import { fa } from '../../js/i18n/fa.js';
 import { CONTINUE, END, check, eight, kill, nightOf, play, save, votes } from './helpers/gameKit.mjs';
 import { createGameApp } from './helpers/gameApp.mjs';
-import { restoreRecord, restoreTimerSettings, startSegment, syncSegment } from '../../js/ui/timerModel.js';
+import { MAX_OVERTIME, restoreRecord, restoreTimerSettings, startSegment, syncSegment } from '../../js/ui/timerModel.js';
 
 const app = await createGameApp();
 const { env, byId, dispatch, gameState, SAVE_KEY, setLang } = app;
@@ -22,6 +22,12 @@ const { hasSavedGame } = await import('../../js/ui/savedGame.js');
 const { isolate, t } = await import('../../js/i18n/index.js');
 
 const TIMERS = { enabled: true, speakSeconds: 60, defenseSeconds: 30 };
+/** The same with overtime debt off: the timer of step T1 (it stops at 0). */
+const TIMERS_NO_DEBT = { ...TIMERS, debt: false };
+/** Overtime debt off for the game on screen (the setting a game was dealt with): the timer then stops at 0. */
+const debtOff = () => {
+    gameState.settings.timers.debt = false;
+};
 const IDS = ['p1', 'p2', 'p3'];
 
 /** The day of a game where nobody died: p1 to p8 are alive. */
@@ -32,9 +38,9 @@ const defense = () => play(day(), votes({ p1: 4, p3: 4 }));
 const nextDay = () => play(day(), votes({}), CONTINUE, kill('p6'), save('p7'), check('p1'), END, CONTINUE);
 
 /** Put `game` on its screen with `timer` and `timers` in the saved record, the way a reload does. */
-function resume(game, { timer, timers = TIMERS } = {}) {
+function resume(game, { timer, timers = TIMERS, debts } = {}) {
     const derived = app.getState(game).phase;
-    env.storage.set(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, state: { version: 1, phase: derived, settings: { playersCount: 8, timers }, reveal: { index: 0 }, game, ...(timer === undefined ? {} : { timer }) } }));
+    env.storage.set(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, state: { version: 1, phase: derived, settings: { playersCount: 8, timers }, reveal: { index: 0 }, game, ...(timer === undefined ? {} : { timer }), ...(debts === undefined ? {} : { debts }) } }));
     app.reload();
     dispatch({ type: 'RESUME_GAME' });
 }
@@ -98,7 +104,7 @@ describe('the segment key rules (syncSegment)', () => {
 describe('the record on the screens', () => {
     it('the day screen gets a record for `day:<round>` with the living players in order, full time, stopped', () => {
         app.show(day());
-        assert.deepEqual(gameState.timer, { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 0, total: 60, remaining: 60, running: false, finished: false, allDone: false });
+        assert.deepEqual(gameState.timer, { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 0, base: 60, total: 60, remaining: 60, running: false, finished: false, allDone: false });
         assert.ok(panelOf('day'), 'the panel is on the day screen');
         assert.equal(panelOf('defense'), null);
     });
@@ -222,23 +228,26 @@ describe('the record on the screens', () => {
 });
 
 describe('what is saved, and what comes back', () => {
-    it('the settings and the record are saved with the game; the save is version 5', () => {
-        assert.equal(SAVE_VERSION, 5);
+    it('the settings and the record are saved with the game; the save is version 6', () => {
+        assert.equal(SAVE_VERSION, 6);
         app.show(day());
         dispatch({ type: 'TIMER_TOGGLE' });
         env.clock.tick(3000);
         const record = JSON.parse(env.storage.get(SAVE_KEY));
-        assert.equal(record.version, 5);
+        assert.equal(record.version, 6);
         assert.deepEqual(record.state.settings.timers, DEFAULT_TIMERS);
+        assert.deepEqual(record.state.debts, {});
         assert.equal(record.state.timer.remaining, 57);
         assert.equal(record.state.timer.key, 'day:1');
     });
 
-    it('SAVE_VERSION 5 rejects a version 4 record: it is ignored, as an older save always is', () => {
+    it('SAVE_VERSION 6 rejects a version 5 (and 4) record: it is ignored, as an older save always is', () => {
         const game = day();
-        env.storage.set(SAVE_KEY, JSON.stringify({ version: 4, state: { version: 1, phase: 'day', settings: { playersCount: 8 }, reveal: { index: 0 }, game } }));
-        assert.equal(hasSavedGame(), false);
-        env.storage.set(SAVE_KEY, JSON.stringify({ version: 5, state: { version: 1, phase: 'day', settings: { playersCount: 8 }, reveal: { index: 0 }, game } }));
+        for (const version of [4, 5, 7]) {
+            env.storage.set(SAVE_KEY, JSON.stringify({ version, state: { version: 1, phase: 'day', settings: { playersCount: 8 }, reveal: { index: 0 }, game } }));
+            assert.equal(hasSavedGame(), false, `version ${version}`);
+        }
+        env.storage.set(SAVE_KEY, JSON.stringify({ version: 6, state: { version: 1, phase: 'day', settings: { playersCount: 8 }, reveal: { index: 0 }, game } }));
         assert.equal(hasSavedGame(), true);
     });
 
@@ -263,7 +272,7 @@ describe('what is saved, and what comes back', () => {
     });
 
     it('a record saved as running is restored stopped (restoreRecord), also through a real resume', () => {
-        const running = { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 3, total: 60, remaining: 22, running: true, finished: false, allDone: false };
+        const running = { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 3, base: 60, total: 60, remaining: 22, running: true, finished: false, allDone: false };
         assert.equal(restoreRecord(running).running, false);
         assert.equal(restoreRecord(running).remaining, 22);
         resume(day(), { timer: running });
@@ -273,8 +282,8 @@ describe('what is saved, and what comes back', () => {
     });
 
     it('a restored record that is finished stays finished (and says so) without announcing it again', () => {
-        const over = { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 0, total: 60, remaining: 0, running: false, finished: true, allDone: false };
-        resume(day(), { timer: over });
+        const over = { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 0, base: 60, total: 60, remaining: 0, running: false, finished: true, allDone: false };
+        resume(day(), { timer: over, timers: TIMERS_NO_DEBT });
         const panel = read('day');
         assert.equal(gameState.timer.finished, true);
         assert.equal(panel.status, fa['timer.up']);
@@ -282,13 +291,13 @@ describe('what is saved, and what comes back', () => {
     });
 
     it('a record that belongs to another day or has another speakers is replaced when the screen is drawn', () => {
-        const old = { key: 'day:1', order: ['p1', 'p2'], index: 1, total: 60, remaining: 10, running: false, finished: false, allDone: false };
+        const old = { key: 'day:1', order: ['p1', 'p2'], index: 1, base: 60, total: 60, remaining: 10, running: false, finished: false, allDone: false };
         resume(day(), { timer: old });
         assert.deepEqual([gameState.timer.index, gameState.timer.remaining, gameState.timer.order.length], [0, 60, 8]);
     });
 
     it('damaged records are dropped, whatever storage holds', () => {
-        const good = { key: 'day:1', order: ['p1', 'p2'], index: 0, total: 60, remaining: 10, running: false, finished: false, allDone: false };
+        const good = { key: 'day:1', order: ['p1', 'p2'], index: 0, base: 60, total: 60, remaining: 10, running: false, finished: false, allDone: false };
         const damaged = [
             null,
             'x',
@@ -300,10 +309,17 @@ describe('what is saved, and what comes back', () => {
             { ...good, order: [1, 2] },
             { ...good, order: ['p1', 'p1'] },
             { ...good, order: Array.from({ length: 21 }, (_, i) => `p${i}`) },
+            { ...good, base: 14 },
+            { ...good, base: 301 },
+            { ...good, base: 60.5 },
+            { ...good, base: undefined },
             { ...good, total: 14 },
             { ...good, total: 301 },
             { ...good, total: 60.5 },
-            { ...good, remaining: -1 },
+            { ...good, total: 45 }, // an allowance below the base needs overtime debt on (see the debt tests)
+            { ...good, total: 61 },
+            { ...good, remaining: -1 }, // below 0 needs overtime debt on
+            { ...good, key: 'defense:1', remaining: -1 },
             { ...good, remaining: 61 },
             { ...good, remaining: '10' },
             { ...good, index: -1 },
@@ -315,14 +331,14 @@ describe('what is saved, and what comes back', () => {
     });
 
     it('settings read back from storage: each field as saved when legal, the default when not', () => {
-        assert.deepEqual(restoreTimerSettings({ enabled: false, speakSeconds: 90, defenseSeconds: 45 }, DEFAULT_TIMERS), { enabled: false, speakSeconds: 90, defenseSeconds: 45 });
-        assert.deepEqual(restoreTimerSettings({ enabled: 'yes', speakSeconds: 14, defenseSeconds: 301 }, DEFAULT_TIMERS), DEFAULT_TIMERS);
+        assert.deepEqual(restoreTimerSettings({ enabled: false, speakSeconds: 90, defenseSeconds: 45, debt: false }, DEFAULT_TIMERS), { enabled: false, speakSeconds: 90, defenseSeconds: 45, debt: false });
+        assert.deepEqual(restoreTimerSettings({ enabled: 'yes', speakSeconds: 14, defenseSeconds: 301, debt: 'no' }, DEFAULT_TIMERS), DEFAULT_TIMERS);
         assert.deepEqual(restoreTimerSettings(undefined, DEFAULT_TIMERS), DEFAULT_TIMERS);
         assert.deepEqual(restoreTimerSettings([], DEFAULT_TIMERS), DEFAULT_TIMERS);
     });
 
     it('with timers saved as off there is no record and no panel after a reload', () => {
-        resume(day(), { timers: { enabled: false, speakSeconds: 60, defenseSeconds: 60 }, timer: { key: 'day:1', order: ['p1'], index: 0, total: 60, remaining: 5, running: true, finished: false, allDone: false } });
+        resume(day(), { timers: { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: true }, timer: { key: 'day:1', order: ['p1'], index: 0, base: 60, total: 60, remaining: 5, running: true, finished: false, allDone: false } });
         assert.equal(gameState.settings.timers.enabled, false);
         assert.equal(gameState.timer, null);
         assert.equal(panelOf('day'), null);
@@ -333,6 +349,7 @@ describe('what is saved, and what comes back', () => {
 describe('the runner: an interval only while a timer counts', () => {
     it('no interval at the start, while paused, when finished, or after leaving the screen', () => {
         app.show(day());
+        debtOff();
         assert.equal(isActive(), false);
         assert.equal(env.clock.pending(), 0);
         dispatch({ type: 'TIMER_TOGGLE' });
@@ -371,8 +388,9 @@ describe('the runner: an interval only while a timer counts', () => {
         assert.equal(live.textContent, '', 'nothing is announced while counting');
     });
 
-    it('the last 10 seconds are "danger", 0 is "time is up" with one announcement, and the game is untouched', () => {
+    it('the last 10 seconds are "danger", 0 is "time is up" with one announcement, and the game is untouched (overtime debt off)', () => {
         app.show(day());
+        debtOff();
         const gameBefore = JSON.stringify(gameState.game);
         dispatch({ type: 'TIMER_TOGGLE' });
         env.clock.tick(49_000);
@@ -542,5 +560,342 @@ describe('timers off', () => {
         resume(defense(), { timers: { enabled: false, speakSeconds: 60, defenseSeconds: 60 } });
         assert.equal(panelOf('defense'), null);
         assert.equal(byId('defense-list').children.every((li) => !li.classes.has('is-speaking')), true);
+    });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Overtime debt, through the real action handler, runner and panel
+// ---------------------------------------------------------------------------------------------------
+
+/** The panel's debt line (the third line under the speaker's name), or null without a panel. */
+const debtLine = (phase) => panelOf(phase)?.children[0].children[0].children[2].textContent ?? null;
+const clockOf = (phase) => read(phase).clock;
+/** Press Start and let `seconds` go by. */
+const speak = (seconds) => {
+    dispatch({ type: 'TIMER_TOGGLE' });
+    env.clock.tick(seconds * 1000);
+};
+const NEXT = { type: 'TIMER_NEXT' };
+
+describe('overtime: the day timer goes on below 0', () => {
+    it('does not stop at 0: it counts into minus, in the danger look, with the word "overtime", and keeps running', () => {
+        app.show(day());
+        speak(60);
+        assert.equal(gameState.timer.remaining, 0);
+        assert.equal(gameState.timer.running, true, 'still counting at 0');
+        assert.equal(gameState.timer.finished, false);
+        assert.equal(isActive(), true);
+        env.clock.tick(15_000);
+        const panel = read('day');
+        assert.equal(gameState.timer.remaining, -15);
+        assert.equal(panel.clock, '-۰۰:۱۵');
+        assert.equal(panel.status, fa['timer.overtime']);
+        assert.equal(panel.panel.classes.has('is-danger'), true);
+        assert.equal(panel.panel.classes.has('is-finished'), false);
+        assert.equal(panel.panel.dataset.state, 'danger');
+        assert.equal(panel.panel.dataset.overtime, 'true');
+        assert.equal(isActive(), true);
+        assert.equal(panel.toggle.textContent, fa['timer.pause'], 'it can be paused');
+    });
+
+    it('announces ONCE, when the time reaches 0, and the line stays through the overtime', () => {
+        app.show(day());
+        speak(59);
+        assert.equal(read('day').live, '', 'nothing on the way down');
+        env.clock.tick(1000);
+        const line = t('timer.live.over', { name: isolate('P1') });
+        assert.equal(read('day').live, line);
+        env.clock.tick(30_000);
+        assert.equal(read('day').live, line, 'the same single line, not a new one each second');
+        assert.equal(gameState.timer.remaining, -30);
+        // the line goes with the overtime: a restart empties it
+        dispatch({ type: 'TIMER_RESTART' });
+        assert.equal(read('day').live, '');
+    });
+
+    it('with the setting off the same minute stops at 0 and says "time is up" (step T1)', () => {
+        app.show(day());
+        debtOff();
+        speak(90);
+        assert.deepEqual([gameState.timer.remaining, gameState.timer.running, gameState.timer.finished], [0, false, true]);
+        assert.equal(read('day').status, fa['timer.up']);
+        assert.equal(read('day').live, t('timer.live.up', { name: isolate('P1') }));
+        assert.equal(isActive(), false);
+    });
+
+    it('the defense timer never goes below 0, with the setting on', () => {
+        resume(defense());
+        assert.equal(gameState.settings.timers.debt, true);
+        speak(120);
+        assert.deepEqual([gameState.timer.key, gameState.timer.remaining, gameState.timer.running, gameState.timer.finished], ['defense:1', 0, false, true]);
+        assert.equal(read('defense').status, fa['timer.up']);
+        assert.equal(read('defense').panel.dataset.overtime, undefined);
+    });
+
+    it('stops counting at -3599: no interval, the clock reads -59:59, and Start is not offered', () => {
+        app.show(day());
+        speak(60 + MAX_OVERTIME - 1);
+        assert.equal(gameState.timer.remaining, -(MAX_OVERTIME - 1));
+        assert.equal(isActive(), true);
+        env.clock.tick(1000);
+        assert.deepEqual([gameState.timer.remaining, gameState.timer.running], [-MAX_OVERTIME, false]);
+        assert.equal(isActive(), false);
+        assert.equal(env.clock.pending(), 0);
+        env.clock.tick(120_000);
+        assert.equal(gameState.timer.remaining, -MAX_OVERTIME, 'it goes no further');
+        const panel = read('day');
+        assert.equal(panel.clock, '-۵۹:۵۹');
+        assert.equal(panel.toggle.getAttribute('aria-disabled'), 'true');
+        dispatch({ type: 'TIMER_TOGGLE' });
+        assert.equal(gameState.timer.running, false, 'the button does nothing there');
+        dispatch(NEXT);
+        assert.equal(gameState.debts.p1, -MAX_OVERTIME, 'but Next still settles it');
+    });
+
+    it('pausing in overtime stops the interval and keeps the negative seconds; resuming goes on', () => {
+        app.show(day());
+        speak(70);
+        dispatch({ type: 'TIMER_TOGGLE' });
+        assert.deepEqual([gameState.timer.remaining, gameState.timer.running], [-10, false]);
+        assert.equal(isActive(), false);
+        env.clock.tick(20_000);
+        assert.equal(gameState.timer.remaining, -10);
+        dispatch({ type: 'TIMER_TOGGLE' });
+        env.clock.tick(5000);
+        assert.equal(gameState.timer.remaining, -15);
+        assert.deepEqual(gameState.debts, {}, 'pausing and resuming settle nothing');
+    });
+
+    it('a hidden page pauses an overtime that is running, and the stop is saved', () => {
+        app.show(day());
+        speak(75);
+        document.visibilityState = 'hidden';
+        for (const listener of env.logs.listeners.filter((l) => l.target === 'document' && l.type === 'visibilitychange')) listener.fn();
+        assert.deepEqual([gameState.timer.remaining, gameState.timer.running], [-15, false]);
+        assert.equal(isActive(), false);
+        assert.equal(JSON.parse(env.storage.get(SAVE_KEY)).state.timer.running, false);
+        assert.equal(JSON.parse(env.storage.get(SAVE_KEY)).state.timer.remaining, -15);
+        env.clock.tick(60_000);
+        assert.equal(gameState.timer.remaining, -15, 'nothing counted while hidden');
+    });
+});
+
+describe('overtime: Next settles the speaker who leaves', () => {
+    it('over the minute by 15: the debt is saved, and the same player\'s next turn is 15 shorter', () => {
+        app.show(day());
+        speak(75);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, { p1: -15 });
+        assert.deepEqual([gameState.timer.index, gameState.timer.total, gameState.timer.remaining, gameState.timer.running], [1, 60, 60, false], 'the next speaker has no debt: the full minute');
+        assert.equal(JSON.parse(env.storage.get(SAVE_KEY)).state.debts.p1, -15, 'saved with the game');
+        // the second day of the same players
+        resume(nextDay(), { debts: gameState.debts });
+        assert.equal(gameState.timer.key, 'day:2');
+        assert.deepEqual([gameState.timer.base, gameState.timer.total, gameState.timer.remaining], [60, 45, 45]);
+        assert.equal(read('day').clock, '۰۰:۴۵');
+    });
+
+    it('the whole story: debt 15, then 40 seconds spoken of the 45 clears it, and the 5 spare are not kept', () => {
+        resume(day(), { debts: { p1: -15 } });
+        assert.equal(gameState.timer.total, 45);
+        speak(40);
+        assert.equal(gameState.timer.remaining, 5);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, {});
+        assert.equal(JSON.parse(env.storage.get(SAVE_KEY)).state.debts.p1, undefined);
+    });
+
+    it('Next on a player who never started settles with used 0: the debt is paid off', () => {
+        resume(day(), { debts: { p1: -15 } });
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, {});
+        assert.equal(gameState.timer.index, 1);
+    });
+
+    it('unused time is not kept: a player who speaks 20 of 60 has no credit, and the next player\'s allowance is the base', () => {
+        app.show(day());
+        speak(20);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, {});
+        assert.equal(gameState.timer.total, 60);
+    });
+
+    it('the next speaker\'s own debt is taken off THEIR turn: the allowance and the debt show on the panel', () => {
+        resume(day(), { debts: { p2: -15 } });
+        assert.equal(debtLine('day'), '', 'p1 owes nothing: no line');
+        dispatch(NEXT);
+        assert.deepEqual([gameState.timer.index, gameState.timer.total, gameState.timer.remaining], [1, 45, 45]);
+        assert.equal(read('day').clock, '۰۰:۴۵');
+        assert.equal(debtLine('day'), t('timer.debt', { allowance: '۴۵', debt: '۱۵' }));
+        assert.equal(debtLine('day'), 'سهم زمان ۴۵ ثانیه، بدهی ۱۵ ثانیه');
+    });
+
+    it('the debt line is in the language of the page, and numbers go through the formatter', () => {
+        resume(day(), { debts: { p1: -15 } });
+        assert.equal(debtLine('day'), 'سهم زمان ۴۵ ثانیه، بدهی ۱۵ ثانیه');
+        setLang('en');
+        app.show(day());
+        resume(day(), { debts: { p1: -15 } });
+        assert.equal(debtLine('day'), 'Allowance 45 s, debt 15 s');
+    });
+
+    it('a debt deeper than the base: the allowance is the floor, 15', () => {
+        resume(day(), { debts: { p1: -100 } });
+        assert.deepEqual([gameState.timer.total, gameState.timer.remaining], [15, 15]);
+        assert.equal(debtLine('day'), 'سهم زمان ۱۵ ثانیه، بدهی ۱۰۰ ثانیه');
+    });
+
+    it('Next on the last speaker settles that speaker and ends the segment: everyone has spoken', () => {
+        app.show(day());
+        for (let i = 0; i < 7; i++) dispatch(NEXT);
+        assert.equal(gameState.timer.index, 7);
+        speak(65);
+        dispatch(NEXT);
+        assert.equal(gameState.timer.allDone, true);
+        assert.deepEqual(gameState.debts, { p8: -5 });
+        assert.equal(read('day').status, fa['timer.allDone']);
+        assert.equal(isActive(), false);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, { p8: -5 }, 'one more Next settles nothing more');
+    });
+
+    it('with the setting off Next settles nothing, whatever was said before', () => {
+        resume(day(), { timers: TIMERS_NO_DEBT, debts: { p1: -15 } });
+        assert.equal(gameState.timer.total, 60, 'the debt is not looked at');
+        assert.equal(debtLine('day'), '', 'and not shown');
+        speak(90);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, { p1: -15 }, 'untouched');
+        assert.equal(gameState.timer.total, 60);
+    });
+
+    it('the defense timer does not settle: Next there leaves the debts alone', () => {
+        resume(defense(), { debts: { p1: -15 } });
+        assert.equal(gameState.timer.total, 30, 'the defense time, no debt in it');
+        speak(40);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, { p1: -15 });
+        assert.equal(debtLine('defense'), '');
+    });
+
+    it('Restart does not settle: it gives the whole allowance back, drops the overtime of that attempt, and the debts stay', () => {
+        resume(day(), { debts: { p1: -15, p3: -4 } });
+        speak(80);
+        assert.equal(gameState.timer.remaining, -35);
+        dispatch({ type: 'TIMER_RESTART' });
+        assert.deepEqual([gameState.timer.remaining, gameState.timer.total, gameState.timer.running], [45, 45, false]);
+        assert.deepEqual(gameState.debts, { p1: -15, p3: -4 });
+        assert.equal(read('day').status, '');
+        assert.equal(read('day').panel.dataset.overtime, undefined);
+    });
+
+    it('a dead player is never in the order, and their debt is just not used', () => {
+        resume(dayWithADeadPlayer(), { debts: { p5: -30, p6: -10 } });
+        assert.ok(!gameState.timer.order.includes('p5'));
+        const totals = [];
+        for (let i = 0; i < gameState.timer.order.length; i++) {
+            totals.push([gameState.timer.order[gameState.timer.index], gameState.timer.total]);
+            dispatch(NEXT);
+        }
+        assert.deepEqual(totals.find(([id]) => id === 'p6'), ['p6', 50]);
+        assert.ok(totals.every(([id]) => id !== 'p5'));
+        assert.equal(gameState.debts.p5, -30, 'untouched');
+        assert.equal(gameState.timer.allDone, true);
+    });
+});
+
+describe('overtime: what is saved, restored and cleared', () => {
+    it('debts and an overtime record survive a reload: the debts as they were, the timer paused where it was (below 0)', () => {
+        app.show(day());
+        speak(75);
+        dispatch({ type: 'TIMER_TOGGLE' });
+        dispatch(NEXT);
+        speak(80);
+        assert.deepEqual([gameState.timer.index, gameState.timer.remaining, gameState.timer.running], [1, -20, true], 'running in overtime when the page goes');
+        app.reload();
+        dispatch({ type: 'RESUME_GAME' });
+        assert.deepEqual(gameState.debts, { p1: -15 });
+        assert.deepEqual([gameState.timer.index, gameState.timer.remaining, gameState.timer.running, gameState.timer.total], [1, -20, false, 60]);
+        assert.equal(isActive(), false);
+        env.clock.tick(60_000);
+        assert.equal(gameState.timer.remaining, -20, 'no time was counted while away');
+        const panel = read('day');
+        assert.equal(panel.clock, '-۰۰:۲۰');
+        assert.equal(panel.status, fa['timer.overtime']);
+        assert.equal(panel.live, '', 'a reload announces nothing');
+    });
+
+    it('a restored overtime record with the setting saved as off is not legal: the screen gets a fresh record', () => {
+        const bad = { key: 'day:1', order: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'], index: 2, base: 60, total: 60, remaining: -9, running: false, finished: false, allDone: false };
+        resume(day(), { timer: bad, timers: TIMERS_NO_DEBT });
+        assert.deepEqual([gameState.timer.index, gameState.timer.remaining], [0, 60]);
+        resume(day(), { timer: bad });
+        assert.deepEqual([gameState.timer.index, gameState.timer.remaining], [2, -9], 'with the setting on the same record is fine');
+    });
+
+    it('illegal debts in a save fall back to none; the legal ones of the game\'s players stay', () => {
+        resume(day(), { debts: { p1: -15, p2: 5, p3: -3600, p4: -2.5, p5: '-5', p9: -5, constructor: -3 } });
+        assert.deepEqual(gameState.debts, { p1: -15 });
+        for (const debts of [null, 7, 'x', [-5], undefined]) {
+            resume(day(), { debts });
+            assert.deepEqual(gameState.debts, {}, String(debts));
+        }
+    });
+
+    it('a save from before overtime debt (no `debts`, no `debt` setting) comes back with the defaults: no debts, debt on', () => {
+        resume(day(), { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 30 } });
+        assert.deepEqual(gameState.debts, {});
+        assert.equal(gameState.settings.timers.debt, true);
+    });
+
+    it('the allowance of the saved turn comes back with the record, not worked out again from the debts', () => {
+        app.show(day());
+        resume(day(), { debts: { p1: -15 } });
+        assert.equal(gameState.timer.total, 45);
+        speak(10);
+        app.reload();
+        dispatch({ type: 'RESUME_GAME' });
+        assert.deepEqual([gameState.timer.base, gameState.timer.total, gameState.timer.remaining], [60, 45, 35]);
+    });
+
+    it('a new game clears the debts, and the save with them', () => {
+        resume(day(), { debts: { p1: -15 } });
+        assert.deepEqual(gameState.debts, { p1: -15 });
+        dispatch({ type: 'CONFIRM_NEW_GAME' });
+        env.el('btn-confirm-yes').onclick();
+        assert.equal(gameState.game, null);
+        assert.deepEqual(gameState.debts, {});
+        assert.equal(env.storage.get(SAVE_KEY), undefined, 'the save is gone with them');
+        // after the next deal there is still nothing owed
+        app.show(day());
+        assert.deepEqual(gameState.debts, {});
+    });
+
+    it('"new game" at the end of a finished game clears them without a question', () => {
+        const ready = play(eight(), kill('p5'), save('p5'), check('p1'));
+        const dusk = play(ready, END, CONTINUE, votes({ p1: 4 }), CONTINUE, votes({ p1: 5 }));
+        const night2 = play(dusk, CONTINUE);
+        const ended = play(night2, kill('p5'), save('p5'), check('p3'), END, CONTINUE, votes({ p2: 4 }), CONTINUE, votes({ p2: 5 }), CONTINUE);
+        resume(ended, { debts: { p1: -15 } });
+        assert.equal(gameState.phase, 'ended');
+        assert.deepEqual(gameState.debts, { p1: -15 }, 'they are still there on the last screen');
+        dispatch({ type: 'NEW_GAME_NOW' });
+        assert.equal(gameState.game, null);
+        assert.deepEqual(gameState.debts, {});
+    });
+
+    it('undoing a game action does not change the debts', () => {
+        resume(day(), { debts: { p1: -15, p4: -2 } });
+        speak(70);
+        dispatch(NEXT);
+        assert.deepEqual(gameState.debts, { p1: -25, p4: -2 });
+        dispatch({ type: 'VOTE_CLOSE' });
+        assert.equal(gameState.phase, 'dusk');
+        dispatch({ type: 'UNDO_GAME' });
+        assert.equal(gameState.phase, 'day');
+        assert.deepEqual(gameState.debts, { p1: -25, p4: -2 });
+        dispatch({ type: 'UNDO_GAME' });
+        assert.notEqual(gameState.phase, 'day', 'back in the night');
+        assert.deepEqual(gameState.debts, { p1: -25, p4: -2 }, 'not even when the undo goes back to the night');
     });
 });

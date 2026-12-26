@@ -41,6 +41,8 @@ export const readTimer = (page) =>
             count: text('timer-count'),
             clock: text('timer-clock'),
             status: text('timer-status'),
+            debt: text('timer-debt'),
+            overtime: panel.dataset.overtime ?? null,
             live: text('timer-live'),
             toggle: toggle.textContent,
             next: document.getElementById('btn-timer-next').textContent,

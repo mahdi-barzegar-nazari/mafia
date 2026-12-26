@@ -1,7 +1,7 @@
 /**
  * Takes the pictures of the screens of steps 3A and 3B (and of the rules fix: the night ready to end with the
- * detective's answer, the defense, the second vote, the outcomes of the dusk, and the moderator timers: the form, the day
- * and the defense with their timer) that are kept in tests/e2e/screenshots/ (not shipped: the build
+ * detective's answer, the defense, the second vote, the outcomes of the dusk, and the moderator timers: the form with its
+ * overtime-debt switch, the day with its timer (also in overtime) and the defense with its timer) that are kept in tests/e2e/screenshots/ (not shipped: the build
  * copies only index.html, manifest.json, sw.js, css, js and assets). Run it by hand after a change to the look:
  *
  *   node tests/e2e/take-screenshots.mjs
@@ -190,29 +190,37 @@ try {
         await page.goto(app.baseUrl);
         await page.waitForSelector('#screen-welcome:not(.hidden)');
         await goSetup(page);
-        await page.locator('#setup-timer-defense').scrollIntoViewIfNeeded();
+        await page.locator('#setup-debt').scrollIntoViewIfNeeded(); // the overtime-debt switch is under the two fields
         await shot('setup-timers');
-        const timers = { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 45 } };
-        const record = (state, total, remaining, index) => ({
+        const timers = { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 45, debt: true } };
+        // "Time is up" is the look of a timer that stops at 0: overtime debt off (with it on, 0 is only the start of the overtime).
+        const timersStopAtZero = { timers: { ...timers.timers, debt: false } };
+        // `base` is the seconds setting of the segment, `total` the allowance of the speaker whose turn it is.
+        const record = (state, base, total, remaining, index, stopsAtZero = true) => ({
             key: `${state.phase}:${state.round}`,
             order: timerPlan(state).order,
             index,
+            base,
             total,
             remaining,
             running: false,
-            finished: remaining === 0,
+            finished: stopsAtZero && remaining === 0,
             allDone: false
         });
         const day = botGame(8, lang, 8).find((s) => s.phase === 'day');
         const dayState = getState(day.game);
-        await resumeOn(page, day.game, timers, record(dayState, 60, 42, 1));
+        await resumeOn(page, day.game, timers, record(dayState, 60, 60, 42, 1));
         await shot('day-timer');
-        await resumeOn(page, day.game, timers, record(dayState, 60, 0, 1));
+        await resumeOn(page, day.game, timersStopAtZero, record(dayState, 60, 60, 0, 1));
         await shot('day-timer-time-up');
         const defense = botGame(8, lang, 8).find((s) => s.phase === 'defense');
         const defenseState = getState(defense.game);
-        await resumeOn(page, defense.game, timers, record(defenseState, 45, 31, 1));
+        await resumeOn(page, defense.game, timers, record(defenseState, 45, 45, 31, 1));
         await shot('defense-timer');
+        // Overtime: the second speaker owes 15 seconds from before (allowance 45), has used 68 of them and is 23 seconds over.
+        const speakerOwing = timerPlan(dayState).order[1];
+        await resumeOn(page, day.game, timers, record(dayState, 60, 45, -23, 1, false), { [speakerOwing]: -15 });
+        await shot('day-timer-overtime');
         await context.close();
     }
 } finally {

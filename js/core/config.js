@@ -30,17 +30,20 @@ export const HAND_OFF_GUARD_MS = 800;
  * in the translation catalogs as `info.<key>.title` and `info.<key>.text`; `showInfoModal` (core/dispatch.js) reads
  * them with `t()` and ignores any other key.
  */
-export const INFO_KEYS = Object.freeze(['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'debt']);
+export const INFO_KEYS = Object.freeze(['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'debt', 'warnings']);
 
 /**
  * The limits of the setup form. `players` is a rule of the game; `speakSeconds` and `defenseSeconds` are the legal
  * range (in seconds) of the two moderator timers. The timers are an aid, not a rule: nothing in the rules engine reads
- * them (js/game/ never touches them), they are limits of the form only.
+ * them (js/game/ never touches them), they are limits of the form only. `RULES.warnings` has only a `max`: the most warnings one player
+ * can carry (a marker the moderator gives for a broken table rule; nothing happens at any count, and the engine does
+ * not know them either).
  */
 export const RULES = {
     players: { min: 3, max: 20 },
     speakSeconds: { min: 15, max: 300 },
-    defenseSeconds: { min: 15, max: 300 }
+    defenseSeconds: { min: 15, max: 300 },
+    warnings: { max: 3 }
 };
 
 /** What the players-count field shows before anything else is typed (`index.html` carries the same value). */
@@ -48,11 +51,14 @@ export const DEFAULT_PLAYERS_COUNT = 8;
 
 /**
  * The timers of the setup form before anything is changed: on, a minute per speaker, a minute of defense and overtime
- * debt on (`debt`: the day speaking timer keeps counting below 0 and the overtime is taken off that player's next turn;
- * it has no effect on the defense timer). This is the shape of `gameState.settings.timers` (see core/state.js); both
- * numbers are whole seconds inside their range in `RULES`.
+ * debt OFF (`debt` is opt-in: when switched on, the day speaking timer keeps counting below 0 and the overtime is taken
+ * off that player's next turn; it has no effect on the defense timer). This is the shape of
+ * `gameState.settings.timers` (see core/state.js); both numbers are whole seconds inside their range in `RULES`.
  */
-export const DEFAULT_TIMERS = Object.freeze({ enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
+export const DEFAULT_TIMERS = Object.freeze({ enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
+
+/** The per-player warnings switch of the setup form before anything is changed: on (`gameState.settings.warnings`, a boolean). */
+export const DEFAULT_WARNINGS_ENABLED = true;
 
 export const THEME_COLORS = {
     default: '#090d16',

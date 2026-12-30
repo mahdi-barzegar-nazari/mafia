@@ -7,7 +7,8 @@
  *
  *   - The panel exists only while timers are on and the screen has a timer: with timers off, or on any other screen,
  *     the slot it lives in is EMPTY (the panel is not hidden, it is not in the page).
- *   - It shows a player's name and the time, nothing else. A role is never read here.
+ *   - It shows a player's name and the time, nothing else. A role is never read here. A speaker with warnings also
+ *     shows the warning marker (the count, nothing more) after the name, and with the warnings setting off there is none.
  *   - `drawTimerPanel` is the full draw (the name, the label, the buttons) and updates the panel IN PLACE, so a button
  *     that was just pressed keeps the keyboard focus. `refreshTimerPanel` is the light one the runner calls every second:
  *     the countdown, the look and the buttons only, it never reads the game.
@@ -21,6 +22,8 @@ import { dispatch } from '../core/dispatch.js';
 import { gameState } from '../core/state.js';
 import { formatNumber, isolate, t } from '../i18n/index.js';
 import { MAX_OVERTIME, carryOf, clockText, currentId, isOvertime, overtimeOn, panelState } from './timerModel.js';
+import { syncMarker } from './warningMarker.js';
+import { countOf } from './warningsModel.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -174,7 +177,10 @@ export function drawTimerPanel(state, phase) {
     }
     const names = new Map(state.players.map((player) => [player.id, player.name]));
     const id = currentId(record);
-    parts.get(panel).name.textContent = id === null ? '' : (names.get(id) ?? '');
+    const p = parts.get(panel);
+    p.name.textContent = id === null ? '' : (names.get(id) ?? '');
+    // The marker is the last child of the speaker block, made, updated or taken out here (the once-a-second refresh leaves it alone).
+    syncMarker(p.who, id === null ? 0 : countOf(gameState.warnings, id));
     paint(panel, record);
 }
 

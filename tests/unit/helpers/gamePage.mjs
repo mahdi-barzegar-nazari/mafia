@@ -80,6 +80,7 @@ export function buildPage(env) {
     byId('setup-reveal-death').checked = true;
     byId('setup-defense').checked = true;
     byId('setup-timers').checked = true;
+    byId('setup-warnings').checked = true;
     document.body = new FakeElement('body', 'body');
     document.documentElement = { lang: 'fa', dir: 'rtl', classList: { remove() {} } };
 }

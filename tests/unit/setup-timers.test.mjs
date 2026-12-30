@@ -41,6 +41,7 @@ const recorded = useGameHarness(env, {
         env.el('setup-reveal-death').checked = true;
         env.el('setup-defense').checked = true;
         env.el('setup-timers').checked = true;
+        env.el('setup-warnings').checked = true;
         env.el('setup-timer-fields');
         form.resetSetupForm();
         form.updateSetupLimitHints();
@@ -76,9 +77,9 @@ const typeInto = (kind, text) => {
 };
 
 describe('the defaults', () => {
-    it('timers are ON, a minute of speaking and a minute of defense, overtime debt on', () => {
-        assert.deepEqual(DEFAULT_TIMERS, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
+    it('timers are ON, a minute of speaking and a minute of defense, overtime debt OFF (opt-in)', () => {
+        assert.deepEqual(DEFAULT_TIMERS, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
         assert.equal(box().checked, true);
     });
 
@@ -194,7 +195,7 @@ describe('dealing with timers on', () => {
         defense().value = '45';
         const game = form.prepareDeal();
         assert.ok(game, 'a game was dealt');
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 90, defenseSeconds: 45, debt: true });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 90, defenseSeconds: 45, debt: false });
         assert.equal(speak().value, '90', 'written back in plain digits');
         assert.deepEqual(toasts(), []);
     });
@@ -258,7 +259,7 @@ describe('the switch', () => {
         flip(false);
         const game = form.prepareDeal();
         assert.ok(game);
-        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: true });
+        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: false });
         assert.deepEqual(toasts(), []);
     });
 
@@ -288,24 +289,24 @@ describe('the switch', () => {
         assert.equal(rows().length, 3, 'and not a second overtime-debt switch either');
     });
 
-    it('the form goes back to its defaults for a new game: on, 60 and 60, overtime debt on', () => {
+    it('the form goes back to its defaults for a new game: on, 60 and 60, overtime debt off', () => {
         typeInto('speak', '200');
         flip(false);
         form.resetSetupForm();
         assert.equal(box().checked, true);
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
         assert.equal(fields().length, 2);
         assert.equal(speak().value, '60');
     });
 });
 
 describe('the overtime-debt switch', () => {
-    it('is on by default, in the page right after the two seconds fields, and holds a name a screen reader can read', () => {
+    it('is OFF by default (opt-in), in the page right after the two seconds fields, and holds a name a screen reader can read', () => {
         assert.equal(rows().length, 3);
         assert.equal(rows()[2], debtRow(), 'it comes after the speaking and defense fields');
         const box = debtBox();
         assert.equal(box.type, 'checkbox');
-        assert.equal(box.checked, true);
+        assert.equal(box.checked, false);
         const [wrap, switchLabel] = debtRow().children;
         const [label, info] = wrap.children;
         assert.equal(label.id, 'lbl-debt');
@@ -345,52 +346,54 @@ describe('the overtime-debt switch', () => {
     });
 
     it('flipping it is saved in the timers settings, and only that setting changes', () => {
-        flipDebt(false);
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
         flipDebt(true);
-        assert.equal(gameState.settings.timers.debt, true);
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true });
+        flipDebt(false);
+        assert.equal(gameState.settings.timers.debt, false);
     });
 
     it('is shown only while Timers is on: off removes it from the page, on makes it again from the saved choice', () => {
-        flipDebt(false);
+        flipDebt(true);
         flip(false);
         assert.equal(debtRow(), null);
         assert.equal(debtBox(), null);
         flip(true);
         assert.ok(debtRow());
-        assert.equal(debtBox().checked, false, 'the choice made before is still there');
-        flipDebt(true);
+        assert.equal(debtBox().checked, true, 'the choice made before is still there');
+        flipDebt(false);
         flip(false);
         flip(true);
-        assert.equal(debtBox().checked, true);
+        assert.equal(debtBox().checked, false);
     });
 
     it('dealing saves the choice together with the timers', () => {
-        flipDebt(false);
         assert.ok(form.prepareDeal());
-        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false }, 'left alone: off');
+        flipDebt(true);
+        assert.ok(form.prepareDeal());
+        assert.deepEqual(gameState.settings.timers, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true }, 'switched on: on');
     });
 
     it('with Timers off the deal carries `enabled: false` and the debt choice stays as it was saved', () => {
-        flipDebt(false);
+        flipDebt(true);
         flip(false);
         assert.ok(form.prepareDeal());
-        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: false });
+        assert.deepEqual(gameState.settings.timers, { enabled: false, speakSeconds: 60, defenseSeconds: 60, debt: true });
     });
 
     it('a bad seconds field stops the deal, and the debt choice is not saved by a refused deal', () => {
         speak().value = '5';
-        flipDebt(false);
-        gameState.settings.timers.debt = true;
+        flipDebt(true);
+        gameState.settings.timers.debt = false;
         assert.equal(form.prepareDeal(), null);
-        assert.equal(gameState.settings.timers.debt, true);
+        assert.equal(gameState.settings.timers.debt, false);
     });
 
-    it('goes back to on with the rest of the form for a new game', () => {
-        flipDebt(false);
+    it('goes back to off with the rest of the form for a new game', () => {
+        flipDebt(true);
         form.resetSetupForm();
-        assert.equal(gameState.settings.timers.debt, true);
-        assert.equal(debtBox().checked, true);
+        assert.equal(gameState.settings.timers.debt, false);
+        assert.equal(debtBox().checked, false);
         assert.equal(rows().length, 3);
     });
 

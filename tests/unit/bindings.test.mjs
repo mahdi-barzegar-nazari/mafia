@@ -25,6 +25,7 @@ const CONTROL_IDS = [
     'btn-back-welcome-2',
     'setup-players-count',
     'setup-timers',
+    'setup-warnings',
     'btn-deal',
     'btn-info-modal-close',
     'btn-reveal-show',
@@ -57,7 +58,7 @@ const recorded = useGameHarness(env, {
             return button;
         });
         env.stubQuery('.lang-btn', langButtons);
-        infoButtons = ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers'].map((key) => {
+        infoButtons = ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'warnings'].map((key) => {
             const button = new FakeElement(`btn-info-${key}`, 'button');
             button.dataset.info = key;
             return button;
@@ -122,6 +123,14 @@ describe('bindEvents: one control, one action', () => {
         assert.deepEqual(actions(), [{ type: 'SET_TIMERS_ENABLED' }]);
     });
 
+    it('the Warnings switch asks to save its choice when it changes', () => {
+        bindEvents();
+        const box = env.el('setup-warnings');
+        assert.deepEqual(Object.keys(box.listeners), ['change'], 'only the change event is listened to');
+        box.listeners.change[0]();
+        assert.deepEqual(actions(), [{ type: 'SET_WARNINGS_ENABLED' }]);
+    });
+
     it('the resume button resumes, the deal button deals', () => {
         bindEvents();
         env.el('btn-resume-game').onclick();
@@ -172,7 +181,7 @@ describe('bindEvents: one control, one action', () => {
         for (const button of infoButtons) button.onclick();
         env.el('btn-info-modal-close').onclick();
         const opened = actions().filter((a) => a.type === 'OPEN_MODAL');
-        assert.deepEqual(opened, [1, 2, 3, 4, 5].map(() => ({ type: 'OPEN_MODAL', payload: 'info-modal' })));
+        assert.deepEqual(opened, [1, 2, 3, 4, 5, 6].map(() => ({ type: 'OPEN_MODAL', payload: 'info-modal' })));
         assert.equal(env.el('info-modal-title').textContent.length > 0, true, 'the title was written');
         assert.deepEqual(actions().at(-1), { type: 'CLOSE_MODAL', payload: 'info-modal' });
     });

@@ -26,6 +26,9 @@ const CATALOGS = { fa, en };
 const fill = (lang, key, params = {}) => CATALOGS[lang][key].replace(/\{(\w+)\}/g, (_, name) => params[name]);
 const savedGame = () => JSON.parse(env.storage.get(SAVE_KEY)).state.game;
 const actionCount = () => gameState.game.actions.length;
+/** The children of a row of the players panel except the warning buttons a living player's row ends with. */
+const withoutWarningControls = (row) => row.children.filter((child) => !child.classList.contains('warn-controls'));
+const statusOf = (row) => row.children.find((child) => child.classList.contains('player-status'));
 const enginePhase = () => getState(gameState.game).phase;
 
 /** Pick the n-th target and confirm it, through the buttons. */
@@ -1116,12 +1119,12 @@ describe('the players panel and the chrome', () => {
         show(play(eight(), ...NIGHT_1));
         const rowsOf = byId('players-list').children;
         assert.deepEqual(rowsOf.map((row) => row.dataset.alive), ['true', 'true', 'true', 'true', 'false', 'true', 'true', 'true']);
-        assert.equal(rowsOf[4].children.at(-1).textContent, fa['game.player.dead']);
-        assert.equal(rowsOf[0].children.at(-1).textContent, fa['game.player.alive']);
-        assert.ok(rowsOf.every((row) => row.children.length === 2));
+        assert.equal(statusOf(rowsOf[4]).textContent, fa['game.player.dead']);
+        assert.equal(statusOf(rowsOf[0]).textContent, fa['game.player.alive']);
+        assert.ok(rowsOf.every((row) => withoutWarningControls(row).length === 2));
         assert.ok(!textOf(byId('players-list')).includes(roleName('mafia')));
         byId('btn-roles-toggle').onclick();
-        assert.equal(byId('players-list').children[0].children.length, 3);
+        assert.equal(withoutWarningControls(byId('players-list').children[0]).length, 3);
         assert.equal(byId('players-list').children[0].children[1].textContent, roleName('mafia'));
     });
 
@@ -1131,10 +1134,10 @@ describe('the players panel and the chrome', () => {
         assert.equal(session.rolesShown, true);
         byId('btn-morning-continue').onclick();
         assert.equal(session.rolesShown, false);
-        assert.ok(byId('players-list').children.every((row) => row.children.length === 2));
+        assert.ok(byId('players-list').children.every((row) => withoutWarningControls(row).length === 2));
         byId('btn-roles-toggle').onclick();
         dispatch({ type: 'HIDE_SECRETS' });
-        assert.ok(byId('players-list').children.every((row) => row.children.length === 2));
+        assert.ok(byId('players-list').children.every((row) => withoutWarningControls(row).length === 2));
     });
 
     it('rules: one line for each rule in force, in the language of the game', () => {
@@ -1216,7 +1219,7 @@ describe('a reload on every screen', () => {
                 assert.equal(byId('btn-night-confirm').disabled, true);
                 assert.equal(byId('night-ready').classList.contains('hidden'), getState(gameState.game).readyToEnd === false, 'the end button is back exactly when the night is ready');
             }
-            if (phase !== 'ended') assert.ok(byId('players-list').children.every((row) => row.children.length === 2), 'no role in the page');
+            if (phase !== 'ended') assert.ok(byId('players-list').children.every((row) => withoutWarningControls(row).length === 2), 'no role in the page');
             assert.equal(byId('btn-undo').disabled, game.actions.length === 0);
         });
     }
@@ -1319,7 +1322,7 @@ describe('the hand-off guard', () => {
         assert.equal(session.nightTarget, null);
         assert.equal(session.pendingConfirmAction, null);
         assert.equal(actionCount(), 0);
-        assert.ok(byId('players-list').children.every((row) => row.children.length === 2));
+        assert.ok(byId('players-list').children.every((row) => withoutWarningControls(row).length === 2));
         // a pick is a quiet thing; the real danger is the toggle, and it is shut at 799 ms and open at 800
         wait(1);
         dispatch({ type: 'TOGGLE_ROLES' });

@@ -1,7 +1,9 @@
 /**
  * Takes the pictures of the screens of steps 3A and 3B (and of the rules fix: the night ready to end with the
- * detective's answer, the defense, the second vote, the outcomes of the dusk, and the moderator timers: the form with its
- * overtime-debt switch, the day with its timer (also in overtime) and the defense with its timer) that are kept in tests/e2e/screenshots/ (not shipped: the build
+ * detective's answer, the defense, the second vote, the outcomes of the dusk, the moderator timers: the form with its
+ * overtime-debt switch (off until it is switched on), the day with its timer (also in overtime) and the defense with its
+ * timer, and the per-player warnings: the players panel with its buttons and counts and the day with a marked player)
+ * that are kept in tests/e2e/screenshots/ (not shipped: the build
  * copies only index.html, manifest.json, sw.js, css, js and assets). Run it by hand after a change to the look:
  *
  *   node tests/e2e/take-screenshots.mjs
@@ -16,7 +18,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHONE, startApp } from './helpers/app.mjs';
-import { castVotes, deal, endNight, fillNames, fromDusk, goSetup, handOff, idsWithRole, lookAtCard, makeNames, pick, playNight, playNightSteps, savedPlayers, setCount, setGodfather, toDay, toSecondVote, voteOut } from './helpers/game.mjs';
+import { castVotes, deal, endNight, fillNames, fromDusk, goSetup, handOff, idsWithRole, lookAtCard, makeNames, pick, playNight, playNightSteps, savedPlayers, setCount, setGodfather, setSwitch, toDay, toSecondVote, voteOut } from './helpers/game.mjs';
 import { getState } from '../../js/game/engine.js';
 import { timerPlan } from '../../js/ui/timerModel.js';
 import { botGame, resumeOn } from './helpers/layoutRun.mjs';
@@ -190,7 +192,7 @@ try {
         await page.goto(app.baseUrl);
         await page.waitForSelector('#screen-welcome:not(.hidden)');
         await goSetup(page);
-        await page.locator('#setup-debt').scrollIntoViewIfNeeded(); // the overtime-debt switch is under the two fields
+        await page.locator('#setup-debt').scrollIntoViewIfNeeded(); // the overtime-debt switch is under the two fields (off: it is opt-in)
         await shot('setup-timers');
         const timers = { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 45, debt: true } };
         // "Time is up" is the look of a timer that stops at 0: overtime debt off (with it on, 0 is only the start of the overtime).
@@ -219,8 +221,24 @@ try {
         await shot('defense-timer');
         // Overtime: the second speaker owes 15 seconds from before (allowance 45), has used 68 of them and is 23 seconds over.
         const speakerOwing = timerPlan(dayState).order[1];
+        // Overtime debt is opt-in, so the picture of an overtime starts by switching it on in the form (the timers of the saved
+        // game then say the same, as a game dealt with the switch on would).
+        await page.goto(app.baseUrl);
+        await page.waitForSelector('#screen-welcome:not(.hidden)');
+        await goSetup(page);
+        await setSwitch(page, 'setup-debt', true);
         await resumeOn(page, day.game, timers, record(dayState, 60, 45, -23, 1, false), { [speakerOwing]: -15 });
         await shot('day-timer-overtime');
+
+        // The per-player warnings: the players panel with the two buttons and the counts (two players have warnings, one at the
+        // cap, so the disabled give button shows), and the day with the first speaker marked on the list and on the timer.
+        const living = dayState.players.filter((p) => p.alive).map((p) => p.id);
+        const warned = { [living[0]]: 2, [living[2]]: 3 };
+        await resumeOn(page, day.game, timers, record(dayState, 60, 60, 42, 0), undefined, warned);
+        await page.evaluate(() => document.getElementById('game-chrome').scrollIntoView());
+        await shot('players-warnings');
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await shot('day-warnings');
         await context.close();
     }
 } finally {

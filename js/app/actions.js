@@ -6,14 +6,14 @@
  * only through that port, which is what keeps `core/`, `game/` and `ui/` free of import cycles.
  */
 
-import { GAME_PHASES, VALID_PHASES } from '../core/config.js';
+import { GAME_PHASES, RULES, VALID_PHASES } from '../core/config.js';
 import { dispatch } from '../core/dispatch.js';
 import { commitState, isMatchInProgress, setPhase } from '../core/phase.js';
 import { gameState, resetScreenSession, session } from '../core/state.js';
 import { clearSavedGame } from '../core/storage.js';
 import { ACTION_TYPES } from '../game/constants.js';
 import { applyAction, getState, undo } from '../game/engine.js';
-import { getLang, normalizeLang, setLang, t } from '../i18n/index.js';
+import { formatNumber, getLang, isolate, normalizeLang, setLang, t } from '../i18n/index.js';
 import { errorText } from '../ui/errorTexts.js';
 import { clearToasts, showToast } from '../ui/feedback.js';
 import { trapFocus } from '../ui/focusTrap.js';
@@ -21,10 +21,12 @@ import { isGuarded, isHideGuarded, markCardHidden, markCardShown } from '../ui/h
 import { isOfferedTarget, nightModel } from '../ui/nightModel.js';
 import { advanceReveal, playerCount } from '../ui/revealFlow.js';
 import { hasSavedGame, loadSavedGame } from '../ui/savedGame.js';
-import { applyDebtSwitchChange, applyPlayersCountChange, applyTimerSecondsChange, applyTimersSwitchChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
+import { applyDebtSwitchChange, applyPlayersCountChange, applyTimerSecondsChange, applyTimersSwitchChange, applyWarningsSwitchChange, prepareDeal, resetSetupForm } from '../ui/setup.js';
 import { THEME_STORAGE_KEY, updateThemeMeta } from '../ui/theme.js';
 import { passTurn, restart as timerRestart, toggle as timerToggle } from '../ui/timerModel.js';
 import { stepCount, tallyOf, voteModel } from '../ui/voteModel.js';
+import { warningsEnabled } from '../ui/warningMarker.js';
+import { countOf, giveWarning, isLivingPlayer, takeWarning } from '../ui/warningsModel.js';
 import { pauseTimer } from './timerRunner.js';
 
 let lastFocusedElement = null;
@@ -63,6 +65,7 @@ function discardGame(nextPhase) {
     gameState.game = null;
     gameState.timer = null;
     gameState.debts = {};
+    gameState.warnings = {};
     gameState.reveal = { index: 0 };
     resetScreenSession();
     session.cardHiddenAt = null;
@@ -73,17 +76,20 @@ function discardGame(nextPhase) {
 
 /** Begin the reveal of a freshly dealt game. Whatever was saved before is replaced. */
 function startGame(game) {
-    // The timers the form was dealt with belong to this game; the form itself goes back to its defaults.
+    // The timers and the warnings switch the form was dealt with belong to this game; the form itself goes back to its defaults.
     const timers = { ...gameState.settings.timers };
+    const warningsOn = gameState.settings.warnings;
     gameState.game = game;
     gameState.timer = null;
     gameState.debts = {};
+    gameState.warnings = {};
     gameState.reveal = { index: 0 };
     resetScreenSession();
     session.cardHiddenAt = null;
     clearSavedGame();
     resetSetupForm();
     gameState.settings.timers = timers;
+    gameState.settings.warnings = warningsOn;
     // The message of an earlier refusal ("write the name of player 3") must not follow the form onto the hand-off screen.
     clearToasts();
     setPhase('reveal');
@@ -112,6 +118,29 @@ function adoptGame(game) {
     const phase = enginePhase();
     if (phase !== null && phase !== gameState.phase) setPhase(phase);
     else commitState();
+}
+
+/**
+ * Give a warning to (`WARNING_ADD`) or take one back from (`WARNING_REMOVE`) the player `id`. A warning is a marker the
+ * moderator keeps, not a game action: the engine, the undo history, the votes and the timers are not touched. Only
+ * while a game is on (not on the last screen), with the warnings setting on, and only for a LIVING player of the
+ * game; anything else, a count already at its limit (3, or 0) included, is ignored without a word. A change is
+ * redrawn, saved and confirmed by a polite toast.
+ */
+function moveWarning(type, id) {
+    if (!inGame() || gameState.phase === 'ended' || isGuarded() || !warningsEnabled()) return;
+    const state = getState(gameState.game);
+    if (!isLivingPlayer(state, id)) return;
+    const next = (type === 'WARNING_ADD' ? giveWarning : takeWarning)(gameState.warnings, id);
+    if (next === gameState.warnings) return;
+    gameState.warnings = next;
+    commitState();
+    const player = state.players.find((candidate) => candidate.id === id);
+    showToast(t(type === 'WARNING_ADD' ? 'warnings.toast.added' : 'warnings.toast.removed', {
+        name: isolate(player.name),
+        count: formatNumber(countOf(next, id)),
+        max: formatNumber(RULES.warnings.max)
+    }));
 }
 
 /** Apply `action` to the game and adopt the result, or tell the person (in words) and redraw when the engine refuses. */
@@ -171,6 +200,9 @@ export function handleAction(action) {
         case 'SET_TIMER_DEBT':
             applyDebtSwitchChange();
             break;
+        case 'SET_WARNINGS_ENABLED':
+            applyWarningsSwitchChange();
+            break;
         case 'DEAL_GAME': {
             const game = prepareDeal();
             if (!game) break;
@@ -192,6 +224,9 @@ export function handleAction(action) {
             gameState.settings.timers = saved.timers;
             gameState.timer = saved.timer;
             gameState.debts = saved.debts;
+            // The warnings switch the game was dealt with, and the warnings given so far (only the legal ones).
+            gameState.settings.warnings = saved.warningsEnabled;
+            gameState.warnings = saved.warnings;
             // Only the game itself comes back: no card open, no role shown, nothing picked, no votes counted.
             resetScreenSession();
             session.cardHiddenAt = null;
@@ -309,6 +344,10 @@ export function handleAction(action) {
             commitState();
             break;
         }
+        case 'WARNING_ADD':
+        case 'WARNING_REMOVE':
+            moveWarning(action.type, action.payload);
+            break;
         case 'HIDE_SECRETS': {
             // The page is going out of sight: a running timer stops (and stays stopped when the page returns); a role
             // card goes back to its gate, the players panel and the moderator notes close, and a name picked but not

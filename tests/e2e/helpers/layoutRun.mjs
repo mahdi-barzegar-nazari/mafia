@@ -84,11 +84,11 @@ export function interesting(snapshots) {
 }
 
 /**
- * Hand `game` to the page as its saved game (with `settings`, e.g. `{ timers }`, a saved timer record and the saved overtime
- * `debts` when given) and resume it.
+ * Hand `game` to the page as its saved game (with `settings`, e.g. `{ timers, warnings }`, a saved timer record, the saved overtime
+ * `debts` and the saved per-player `warnings` when given) and resume it.
  */
-export async function resumeOn(page, game, settings = {}, timer, debts) {
-    const record = JSON.stringify({ version: SAVE_VERSION, state: { phase: getState(game).phase, settings, reveal: { index: 0 }, game, ...(timer === undefined ? {} : { timer }), ...(debts === undefined ? {} : { debts }) } });
+export async function resumeOn(page, game, settings = {}, timer, debts, warnings) {
+    const record = JSON.stringify({ version: SAVE_VERSION, state: { phase: getState(game).phase, settings, reveal: { index: 0 }, game, ...(timer === undefined ? {} : { timer }), ...(debts === undefined ? {} : { debts }), ...(warnings === undefined ? {} : { warnings }) } });
     // A page that holds a game saves it when it goes away: leave it first (a new visit), and only then write the record,
     // so that the one the test wrote is the one that is there when the next page starts.
     await page.goto(page.url());

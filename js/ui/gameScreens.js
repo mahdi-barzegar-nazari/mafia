@@ -12,7 +12,10 @@
  *     is the detective's answer, shown (to the moderator, the table's eyes are closed) from the moment it is recorded
  *     until the night ends, and TAKEN OUT of the page with the night;
  *   - the lists (targets, votes) are updated in place while the same screen stays up, so a button that was just
- *     pressed keeps the keyboard focus.
+ *     pressed keeps the keyboard focus;
+ *   - where a living player's name is shown to the table (the vote lists, the defense list; the timer panel does the
+ *     same for the speaker) a player who has warnings also shows the warning marker with the count, and with the
+ *     warnings setting off no marker is in the page. The marker is a count and nothing else.
  */
 
 import { dispatch } from '../core/dispatch.js';
@@ -25,6 +28,8 @@ import { duskOutcome, moderatorNotes, morningOutcome, winnerOutcome } from './ou
 import { detectiveAnswerText, duskText, morningText, noteText, winnerText } from './outcomeTexts.js';
 import { clearTimerPanel, drawTimerPanel, markSpeakingDefender } from './timerPanel.js';
 import { defenseModel, voteModel } from './voteModel.js';
+import { syncMarker } from './warningMarker.js';
+import { countOf } from './warningsModel.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -240,6 +245,8 @@ function drawVote(state, listId, quorumId) {
         plus.disabled = !row.canPlus;
         reached.classList.toggle('hidden', !row.reached);
         li.classList.toggle('is-reached', row.reached);
+        // The warning marker is the last child of the name block; it follows the warnings, which this redraw reads.
+        syncMarker(who, countOf(gameState.warnings, row.id));
     });
     byId(quorumId).textContent = t('day.quorum', { n: formatNumber(model.quorum) });
 }
@@ -259,6 +266,7 @@ function defenderItem(defender, index) {
     li.appendChild(element('span', 'defender-order', formatNumber(index + 1)));
     li.appendChild(element('strong', 'defender-name', defender.name));
     li.appendChild(element('span', 'defender-votes', tn('defense.votes', defender.votes)));
+    syncMarker(li, countOf(gameState.warnings, defender.id));
     return li;
 }
 
@@ -342,6 +350,7 @@ function clearScreensExcept(phase) {
 export function clearGameDom() {
     clearScreensExcept(null);
     byId('players-list').replaceChildren();
+    delete byId('players-list').dataset.signature;
     byId('rules-list').replaceChildren();
     for (const id of ['morning-announcement', 'dusk-result', 'ended-winner', 'day-quorum', 'revote-quorum', 'game-live']) byId(id).textContent = '';
 }

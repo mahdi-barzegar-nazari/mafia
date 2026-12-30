@@ -122,6 +122,7 @@ export const en = {
     'setup.timers.speak.label': 'Speaking time per player (seconds):',
     'setup.timers.defense.label': 'Defense time (seconds):',
     'setup.debt.label': 'Overtime debt',
+    'setup.warnings.label': 'Warnings',
     'setup.limit.seconds': '{min} to {max} seconds',
     'setup.error.timerSpeak': 'Speaking time must be {min} to {max} seconds!',
     'setup.error.timerDefense': 'Defense time must be {min} to {max} seconds!',
@@ -191,6 +192,12 @@ export const en = {
     'game.players.title': 'Players',
     'game.player.alive': 'Alive',
     'game.player.dead': 'Eliminated',
+    'warnings.count.one': '{count} warning',
+    'warnings.count.other': '{count} warnings',
+    'warnings.add.aria': 'Give a warning to {name}',
+    'warnings.remove.aria': 'Take back a warning from {name}',
+    'warnings.toast.added': 'Warning for {name}: {count} of {max}',
+    'warnings.toast.removed': 'Warning taken back from {name}: {count} of {max}',
     'game.roles.show': 'Show roles',
     'game.roles.hide': 'Hide roles',
     'game.rules.title': 'Rules for this game',
@@ -302,5 +309,7 @@ export const en = {
     'info.defense.title': '🛡️ Defense before elimination',
     'info.defense.text': 'When on, every player who reaches the quorum in the first vote defends themselves, then everyone votes again among them. When off, a player who alone has the most votes (and at least the quorum) is eliminated at once; only a tie at the top goes to a defense and a second vote. The quorum is half of the living players, rounded up.',
     'info.debt.title': '⏳ Overtime debt',
-    'info.debt.text': 'When on, the speaking timer on the day screen does not stop at 0: it keeps counting below zero, shown with a minus sign, until you pause it or press Next speaker. Whatever a player goes over their time becomes a debt that is taken off their own next turn (never below the shortest time the form accepts). Time they save pays the debt off first, and unused time is never stored. The defense timer is not affected, and nothing in the game itself changes.'
+    'info.debt.text': 'When on, the speaking timer on the day screen does not stop at 0: it keeps counting below zero, shown with a minus sign, until you pause it or press Next speaker. Whatever a player goes over their time becomes a debt that is taken off their own next turn (never below the shortest time the form accepts). Time they save pays the debt off first, and unused time is never stored. The defense timer is not affected, and nothing in the game itself changes.',
+    'info.warnings.title': '\u26A0\uFE0F Warnings',
+    'info.warnings.text': 'A warning is the moderator’s reminder that a player broke a table rule. With this on, every living player gets two buttons in the players list, one to give a warning and one to take it back (up to three), and the count shows next to the player’s name on the day screen, in the defense list and on the timer. It is only a marker: it changes no vote, outcome or timer, and nothing happens by itself at any count. Undo does not change warnings, and a new game clears them.'
 };

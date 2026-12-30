@@ -38,6 +38,8 @@ const { syncResumeButton } = await import('../../js/ui/resume.js');
 
 const screen = (name) => env.el(`screen-${name}`);
 const byId = (id) => env.el(id);
+/** The children of a row of the players panel except the warning buttons a living player's row ends with. */
+const withoutWarningControls = (row) => row.children.filter((child) => !child.classList.contains('warn-controls'));
 const names = () => byId('setup-names').children.map((input) => input.value);
 const savedRecord = () => (env.storage.has(SAVE_KEY) ? JSON.parse(env.storage.get(SAVE_KEY)) : null);
 
@@ -396,7 +398,7 @@ describe('a reload', () => {
         assert.equal(session.rolesShown, false);
         assert.equal(session.nightTarget, null);
         assert.equal(byId('players-list').children.length, 8);
-        assert.ok(byId('players-list').children.every((row) => row.children.length === 2), 'name and mark only, no role');
+        assert.ok(byId('players-list').children.every((row) => withoutWarningControls(row).length === 2), 'name and mark only, no role (the warning buttons are the last child of a living row)');
     });
 
     it('resuming does not change the language and does not leave the welcome screen offering the button once the game is gone', () => {
@@ -444,6 +446,7 @@ describe('the players panel on the first night', () => {
         wait(HAND_OFF_GUARD_MS);
     }
     const rolesIn = (row) => row.children.filter((child) => child.classList.contains('player-role'));
+    const statusOf = (row) => row.children.find((child) => child.classList.contains('player-status'));
 
     it('opens with every player\'s name and no role anywhere, and the button offers to show them', () => {
         toNight();
@@ -452,7 +455,7 @@ describe('the players panel on the first night', () => {
         rows.forEach((row, i) => {
             assert.equal(row.children[0].textContent, gameState.game.setup.players[i].name);
             assert.equal(rolesIn(row).length, 0, 'no role');
-            assert.equal(row.children.at(-1).textContent, fa['game.player.alive']);
+            assert.equal(statusOf(row).textContent, fa['game.player.alive']);
         });
         assert.equal(byId('btn-roles-toggle').textContent, fa['game.roles.show']);
         assert.equal(byId('btn-roles-toggle').getAttribute('aria-pressed'), 'false');

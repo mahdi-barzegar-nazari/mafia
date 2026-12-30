@@ -292,7 +292,7 @@ export async function setSwitch(page, id, on) {
 }
 
 /** Deal a game of `count` players from the setup form (names and options as given) and return its players, roles included. */
-export async function dealGame(page, lang, count = 8, { godfather = count >= 6, doctorSelfSave, revealRoleOnDeath, defense, timers } = {}) {
+export async function dealGame(page, lang, count = 8, { godfather = count >= 6, doctorSelfSave, revealRoleOnDeath, defense, timers, warnings } = {}) {
     await goSetup(page);
     await setCount(page, count);
     await fillNames(page, makeNames(count, lang));
@@ -307,6 +307,8 @@ export async function dealGame(page, lang, count = 8, { godfather = count >= 6, 
         if (timers.defense !== undefined) await setSeconds(page, '#setup-timer-defense', timers.defense);
         if (timers.debt !== undefined) await setSwitch(page, 'setup-debt', timers.debt);
     }
+    // `warnings`: the per-player warnings switch (on by default in the form); what is left out stays at the form's default.
+    if (warnings !== undefined) await setSwitch(page, 'setup-warnings', warnings);
     await deal(page);
     return savedPlayers(page);
 }

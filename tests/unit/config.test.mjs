@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { DEFAULT_PLAYERS_COUNT, INFO_KEYS, RULES, THEME_COLORS, VALID_PHASES } from '../../js/core/config.js';
+import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS, DEFAULT_WARNINGS_ENABLED, INFO_KEYS, RULES, THEME_COLORS, VALID_PHASES } from '../../js/core/config.js';
 import { en } from '../../js/i18n/en.js';
 import { fa } from '../../js/i18n/fa.js';
 
 const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 
 describe('RULES', () => {
-    it('allows 3 to 20 players, and 15 to 300 seconds for each of the two timers', () => {
-        assert.deepEqual(RULES, { players: { min: 3, max: 20 }, speakSeconds: { min: 15, max: 300 }, defenseSeconds: { min: 15, max: 300 } });
+    it('allows 3 to 20 players, 15 to 300 seconds for each of the two timers, and 3 warnings for one player', () => {
+        assert.deepEqual(RULES, { players: { min: 3, max: 20 }, speakSeconds: { min: 15, max: 300 }, defenseSeconds: { min: 15, max: 300 }, warnings: { max: 3 } });
     });
-    it('has whole-number limits with min below max', () => {
+    it('has whole-number limits with min below max (the warnings have only a maximum, at least 1)', () => {
         for (const [name, range] of Object.entries(RULES)) {
+            if (name === 'warnings') {
+                assert.ok(Number.isInteger(range.max) && range.max >= 1, name);
+                continue;
+            }
             assert.ok(Number.isInteger(range.min) && Number.isInteger(range.max), name);
             assert.ok(range.min < range.max, name);
         }
@@ -26,9 +30,21 @@ describe('DEFAULT_PLAYERS_COUNT', () => {
     });
 });
 
+describe('DEFAULT_TIMERS and DEFAULT_WARNINGS_ENABLED', () => {
+    it('timers are on by default, a minute each, and overtime debt is OFF until it is switched on', () => {
+        assert.deepEqual(DEFAULT_TIMERS, { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false });
+        assert.equal(DEFAULT_TIMERS.enabled, true);
+        assert.equal(DEFAULT_TIMERS.debt, false);
+        assert.ok(Object.isFrozen(DEFAULT_TIMERS));
+    });
+    it('warnings are on by default', () => {
+        assert.equal(DEFAULT_WARNINGS_ENABLED, true);
+    });
+});
+
 describe('INFO_KEYS', () => {
-    it('are the six options of the form, frozen, and each has a title and a text in both languages', () => {
-        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'debt']);
+    it('are the seven options of the form, frozen, and each has a title and a text in both languages', () => {
+        assert.deepEqual([...INFO_KEYS], ['doctorSelfSave', 'godfather', 'revealRoleOnDeath', 'defense', 'timers', 'debt', 'warnings']);
         assert.ok(Object.isFrozen(INFO_KEYS));
         for (const [lang, catalog] of [['fa', fa], ['en', en]]) {
             for (const key of INFO_KEYS) {

@@ -36,6 +36,9 @@ export function bindEvents() {
     // The Timers switch shows or removes the two seconds fields (those fields bind their own `change` when they are made).
     document.getElementById('setup-timers').addEventListener('change', () => dispatch({type: 'SET_TIMERS_ENABLED'}));
 
+    // The warnings switch only keeps the choice of the form (the warning buttons are made by the game screens).
+    document.getElementById('setup-warnings').addEventListener('change', () => dispatch({ type: 'SET_WARNINGS_ENABLED' }));
+
     document.getElementById('btn-deal').onclick = () => dispatch({type: 'DEAL_GAME'});
 
     // The (i) buttons of the setup options open the help modal with their own text (`data-info` is an INFO_KEYS entry).

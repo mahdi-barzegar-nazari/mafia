@@ -22,7 +22,7 @@
  * the record says IS the time left. That is what makes pausing, hiding the page and a reload safe: no time is ever
  * "caught up" or counted while the page was away.
  *
- * OVERTIME DEBT (the `debt` field of the timers setting, on by default, day speeches only). Each player has a carry:
+ * OVERTIME DEBT (the `debt` field of the timers setting, off by default (opt-in), day speeches only). Each player has a carry:
  * a whole number of seconds from 0 downwards (a debt), kept in `debts` ({ playerId: carry }, only the non-zero ones).
  *   allowance of a turn  = max(floor, base + carry)            (floor = `RULES.speakSeconds.min`)
  *   when `next` leaves a speaker:  used = allowance - remaining  (remaining may be negative, so used may exceed the allowance)

@@ -145,6 +145,8 @@ describe('the setup screen: the players, the four rules, the timers switch and t
             'input#setup-defense',
             'button#btn-info-timers',
             'input#setup-timers',
+            'button#btn-info-warnings',
+            'input#setup-warnings',
             'button#btn-deal',
             'button#btn-back-welcome-2'
         ]);
@@ -197,6 +199,23 @@ describe('the setup screen: the players, the four rules, the timers switch and t
         assert.equal(byId('btn-info-defense').attrs['data-info'], 'defense');
         assert.equal(byId('setup-defense').attrs['aria-labelledby'], 'lbl-defense');
         assert.equal(fa['setup.defense.label'], normalizeText(innerText(byId('lbl-defense'))));
+    });
+
+    it('the warnings switch is on by default, has a name, the same (i) pattern as the other options and sits after the timers', () => {
+        const box = byId('setup-warnings');
+        assert.equal(box.attrs.type, 'checkbox');
+        assert.equal('checked' in box.attrs, true, 'on by default');
+        assert.equal(box.attrs['aria-labelledby'], 'lbl-warnings');
+        assert.equal(fa['setup.warnings.label'], normalizeText(innerText(byId('lbl-warnings'))), 'the Persian text of the page is the catalog text');
+        const info = byId('btn-info-warnings');
+        assert.equal(info.attrs['data-info'], 'warnings');
+        assert.equal(info.attrs.class, 'info-btn');
+        assert.equal(info.attrs['aria-haspopup'], 'dialog');
+        assert.equal(info.attrs['aria-labelledby'], 'lbl-warnings btn-info-warnings');
+        assert.equal(info.attrs['data-i18n-attr'], 'aria-label:a11y.infoButton');
+        const row = within(setup).find((el) => classesOf(el).includes('toggle-item') && within(el).includes(box));
+        assert.ok(row, 'a toggle row like the other options');
+        assert.ok(within(row).includes(info), 'with the (i) button in the same row');
     });
 
     it('every switch has a name (a label it is tied to) and the godfather one points at its hint', () => {
@@ -424,7 +443,7 @@ describe('the page as a whole', () => {
 
     it('the catalogs hold the texts of these screens and the shell, and no key of the old moderator screen', () => {
         const prefixes = new Set(Object.keys(fa).map((key) => key.split('.')[0]));
-        assert.deepEqual([...prefixes].sort(), ['a11y', 'confirm', 'day', 'defense', 'dusk', 'ended', 'game', 'header', 'info', 'install', 'meta', 'modal', 'morning', 'names', 'night', 'reveal', 'revote', 'role', 'setup', 'theme', 'time', 'timer', 'toast', 'vote', 'welcome']);
+        assert.deepEqual([...prefixes].sort(), ['a11y', 'confirm', 'day', 'defense', 'dusk', 'ended', 'game', 'header', 'info', 'install', 'meta', 'modal', 'morning', 'names', 'night', 'reveal', 'revote', 'role', 'setup', 'theme', 'time', 'timer', 'toast', 'vote', 'warnings', 'welcome']);
         assert.deepEqual(Object.keys(en).map((key) => key.split('.')[0]).filter((p) => !prefixes.has(p)), []);
     });
 });

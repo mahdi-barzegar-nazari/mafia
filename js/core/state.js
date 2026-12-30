@@ -2,7 +2,7 @@
  * The single mutable game state, plus ephemeral per-page session state.
  */
 
-import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS } from './config.js';
+import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS, DEFAULT_WARNINGS_ENABLED } from './config.js';
 
 /**
  * The format of a saved game (see `persist` in `core/storage.js`). Bump it when the shape of `gameState` changes:
@@ -12,9 +12,10 @@ import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS } from './config.js';
  * `GAME_SAVE_VERSION` 2 (js/game/constants.js). Version 5 (the moderator timers) adds `settings.timers` and the
  * `timer` record; the game inside is unchanged (the engine knows nothing of the timers). Version 6 (overtime debt for
  * the speaking timer) adds `settings.timers.debt` and `debts`, and the timer record gets `base` (the seconds setting)
- * beside `total` (now the allowance of the speaker whose turn it is) and may count below 0.
+ * beside `total` (now the allowance of the speaker whose turn it is) and may count below 0. Version 7 (per-player
+ * warnings) adds `settings.warnings` (a boolean) and `warnings` ({ playerId: count }); the game inside is unchanged.
  */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export const gameState = {
     version: SAVE_VERSION,
@@ -23,8 +24,9 @@ export const gameState = {
     // the engine after every action and every undo, so the two can never disagree.
     phase: 'welcome',
     // App-level settings, not rules of the engine. `timers` is { enabled, speakSeconds, defenseSeconds, debt }: the setup
-    // form's choice, kept for the whole game (and saved with it) and put back to the defaults by a new game.
-    settings: { playersCount: DEFAULT_PLAYERS_COUNT, timers: { ...DEFAULT_TIMERS } },
+    // form's choice, kept for the whole game (and saved with it) and put back to the defaults by a new game. `warnings`
+    // is a boolean (the per-player warnings switch of the form), kept and reset the same way.
+    settings: { playersCount: DEFAULT_PLAYERS_COUNT, timers: { ...DEFAULT_TIMERS }, warnings: DEFAULT_WARNINGS_ENABLED },
     // Unused since step 3A: the players of a game are inside the game object itself (the rules engine owns them).
     players: [],
     // The game of the rules engine (js/game/), plain JSON, or null while there is none. Only app/ and ui/ read it
@@ -41,7 +43,12 @@ export const gameState = {
     // The overtime debts of the day speaking timer, kept for the whole game: { playerId: seconds }, each a whole number
     // below 0 (a debt; a player with no entry has none). Only the Next button of the timer changes it; saved with the
     // game, cleared by a new game, never touched by undo (it is not a game action).
-    debts: {}
+    debts: {},
+    // The warnings the moderator has given, kept for the whole game: { playerId: count }, each a whole number from 1 to
+    // `RULES.warnings.max` (a player with no entry has none; only non-zero entries are stored). A marker only: it changes
+    // no rule, vote, outcome or timer. Saved with the game, cleared by a new game, never touched by undo (it is app
+    // state, not a game action). The pure logic is ui/warningsModel.js.
+    warnings: {}
 };
 
 /**

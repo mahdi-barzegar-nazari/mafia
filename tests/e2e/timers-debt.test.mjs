@@ -8,8 +8,9 @@
  *    the allowance and the debt; Restart settles nothing; unused time is not kept;
  *  - with the switch off the timer is the one of step T1 (it stops at 0), and the defense timer never goes below 0;
  *  - a reload keeps the debts and the speaker and comes back PAUSED, also in the middle of an overtime; hiding the page pauses it;
- *  - the setup switch: on by default, after the two seconds fields, with its own (i) help; it is not in the page while Timers is
- *    off, its choice is saved with the game and comes back with it;
+ *  - the setup switch: OFF by default (opt-in), after the two seconds fields, with its own (i) help; it is not in the page while
+ *    Timers is off, its choice is saved with the game and comes back with it (a game dealt with it left alone has no overtime, one
+ *    dealt after switching it on does);
  *  - the panel stays compact with an overtime and a debt line, and its text can be read in all eight themes.
  * Requires: npm install && npx playwright install chromium
  */
@@ -353,10 +354,11 @@ describe('a reload and a page that goes away', () => {
 
 describe('the setup switch', () => {
     for (const lang of ['fa', 'en']) {
-        it(`${lang}: is on by default after the two fields, has its own (i) help, and is not in the page while Timers is off`, async () => {
+        it(`${lang}: is OFF by default after the two fields, has its own (i) help, and is not in the page while Timers is off`, async () => {
             await game(async (page) => {
                 await goSetup(page);
-                assert.equal(await page.isChecked('#setup-debt'), true);
+                assert.equal(await page.isChecked('#setup-debt'), false, 'opt-in: off until the moderator switches it on');
+                assert.equal(await page.isChecked('#setup-timers'), true, 'Timers themselves are on by default');
                 const order = await page.evaluate(() => [...document.querySelectorAll('#setup-timer-fields > *')].map((el) => el.dataset.timerField));
                 assert.deepEqual(order, ['speak', 'defense', 'debt']);
                 assert.equal(await page.textContent('#lbl-debt'), say(lang, 'setup.debt.label'));
@@ -379,18 +381,19 @@ describe('the setup switch', () => {
                 for (const selector of ['#setup-debt', '#lbl-debt', '#btn-info-debt', '#setup-timer-speak']) assert.equal(await page.locator(selector).count(), 0, selector);
                 // and back on: it is there again, with the choice that was made
                 await setSwitch(page, 'setup-timers', true);
-                await setSwitch(page, 'setup-debt', false);
+                assert.equal(await page.isChecked('#setup-debt'), false, 'still off when it comes back');
+                await setSwitch(page, 'setup-debt', true);
                 await setSwitch(page, 'setup-timers', false);
                 await setSwitch(page, 'setup-timers', true);
-                assert.equal(await page.isChecked('#setup-debt'), false, 'the choice survives Timers being switched off and on');
+                assert.equal(await page.isChecked('#setup-debt'), true, 'the choice survives Timers being switched off and on');
             }, { lang });
         });
     }
 
-    it('is saved with the game and comes back with it: switched off, the day timer of that game stops at 0 after a reload', async () => {
+    it('is saved with the game and comes back with it: left off, the day timer of that game stops at 0 after a reload', async () => {
         await game(async (page) => {
-            const players = await startGame(page, 'en', 8, { timers: { speak: 60, defense: 60, debt: false } });
-            assert.equal((await savedState(page)).settings.timers.debt, false);
+            const players = await startGame(page, 'en', 8, { timers: { speak: 60, defense: 60 } });
+            assert.equal((await savedState(page)).settings.timers.debt, false, 'the default is off');
             const [firstMafia] = idsWithRole(players, 'mafia', 'godfather');
             const citizens = idsWithRole(players, 'citizen');
             await playNight(page, { mafia: citizens[0], doctor: citizens[1], detective: firstMafia });
@@ -407,14 +410,18 @@ describe('the setup switch', () => {
         }, { lang: 'en' });
     });
 
-    it('the default (on) is saved too, and a form dealt with it gives a game whose day timer goes below 0', async () => {
+    it('switched on in the form, it is saved and a game dealt with it has a day timer that goes below 0 (also after a reload)', async () => {
         await game(async (page) => {
-            const players = await startGame(page, 'en', 8, { timers: { speak: 60, defense: 60 } });
+            const players = await startGame(page, 'en', 8, { timers: { speak: 60, defense: 60, debt: true } });
             assert.equal((await savedState(page)).settings.timers.debt, true);
             const [firstMafia] = idsWithRole(players, 'mafia', 'godfather');
             const citizens = idsWithRole(players, 'citizen');
             await playNight(page, { mafia: citizens[0], doctor: citizens[1], detective: firstMafia });
             await toDay(page);
+            await page.reload();
+            await page.waitForSelector('#screen-welcome:not(.hidden)');
+            await page.click('#btn-resume-game');
+            await page.waitForSelector('#screen-day:not(.hidden)');
             await holdClock(page);
             await press(page, TOGGLE);
             await page.clock.runFor(70_000);
@@ -423,14 +430,15 @@ describe('the setup switch', () => {
         }, { lang: 'en' });
     });
 
-    it('a saved game whose timers setting has no `debt` field comes back with it on', async () => {
+    it('a saved game whose timers setting has no `debt` field comes back with it OFF (the default): the timer stops at 0', async () => {
         const { snapshot } = dayOf('en');
         await game(async (page) => {
             await resumeOn(page, snapshot.game, { timers: { enabled: true, speakSeconds: 60, defenseSeconds: 60 } });
             await holdClock(page);
             await press(page, TOGGLE);
             await page.clock.runFor(65_000);
-            assert.equal((await readTimer(page)).clock, '-00:05', 'missing means on');
+            const panel = await readTimer(page);
+            assert.deepEqual([panel.clock, panel.state], ['00:00', 'finished'], 'missing means the default, off');
         }, { lang: 'en' });
     });
 });

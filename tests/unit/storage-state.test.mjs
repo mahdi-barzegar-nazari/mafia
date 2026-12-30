@@ -30,9 +30,10 @@ describe('the state at start-up', () => {
         assert.equal(gameState.version, SAVE_VERSION);
         assert.equal(gameState.stateVersion, 1);
         assert.equal(gameState.phase, 'welcome');
-        assert.deepEqual(gameState.settings, { playersCount: DEFAULT_PLAYERS_COUNT, timers: { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: true } });
+        assert.deepEqual(gameState.settings, { playersCount: DEFAULT_PLAYERS_COUNT, timers: { enabled: true, speakSeconds: 60, defenseSeconds: 60, debt: false }, warnings: true });
         assert.equal(gameState.timer, null);
         assert.deepEqual(gameState.debts, {}, 'nobody owes anything at the start');
+        assert.deepEqual(gameState.warnings, {}, 'nobody has a warning at the start');
         assert.equal(gameState.game, null);
         assert.deepEqual(gameState.reveal, { index: 0 });
     });

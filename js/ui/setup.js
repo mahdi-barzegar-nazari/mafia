@@ -1,13 +1,14 @@
 /**
  * Setup screen: the players-count field, one name field per player, the four rules of the game, the timers (a switch
- * and, while it is on, two seconds fields and the overtime-debt switch) and the button that deals the roles. This file reads and writes the page;
+ * and, while it is on, two seconds fields and the overtime-debt switch, which is off until it is switched on), the
+ * per-player warnings switch (on by default) and the button that deals the roles. This file reads and writes the page;
  * what a name may be, the default names and what the rules engine's refusals mean live in `ui/setupModel.js` (pure,
  * tested without a page).
  *
  * Nothing here is remembered between games: the form starts from its defaults every time (`resetSetupForm`).
  */
 
-import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS, RULES } from '../core/config.js';
+import { DEFAULT_PLAYERS_COUNT, DEFAULT_TIMERS, DEFAULT_WARNINGS_ENABLED, RULES } from '../core/config.js';
 import { dispatch, showInfoModal } from '../core/dispatch.js';
 import { gameState } from '../core/state.js';
 import { flagFieldError, showToast } from './feedback.js';
@@ -294,6 +295,21 @@ export function validateAndSaveTimers() {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// The warnings switch
+// ---------------------------------------------------------------------------------------------------
+
+/** The warnings switch is on (the page's word; the saved setting when the page has no such switch). */
+function warningsSwitchOn() {
+    const box = document.getElementById('setup-warnings');
+    return box ? box.checked : gameState.settings.warnings === true;
+}
+
+/** The warnings switch was flipped: save it. It is a plain switch of the page, always there (not made by a script). */
+export function applyWarningsSwitchChange() {
+    gameState.settings.warnings = warningsSwitchOn();
+}
+
+// ---------------------------------------------------------------------------------------------------
 // The name fields
 // ---------------------------------------------------------------------------------------------------
 
@@ -407,7 +423,7 @@ export function applyPlayersCountChange() {
     return true;
 }
 
-/** Put the whole form back to its defaults: count, default names, the rules. Nothing is kept from the last game. */
+/** Put the whole form back to its defaults: count, default names, the rules, the timers and the warnings switch. Nothing is kept from the last game. */
 export function resetSetupForm() {
     const field = document.getElementById('setup-players-count');
     if (field) field.value = String(DEFAULT_PLAYERS_COUNT);
@@ -429,6 +445,9 @@ export function resetSetupForm() {
     const timerFields = document.getElementById('setup-timer-fields');
     if (timerFields) timerFields.replaceChildren();
     syncTimerFields();
+    const warnings = document.getElementById('setup-warnings');
+    if (warnings) warnings.checked = DEFAULT_WARNINGS_ENABLED;
+    gameState.settings.warnings = DEFAULT_WARNINGS_ENABLED;
     syncGodfatherSwitch();
 }
 
@@ -462,6 +481,9 @@ export function prepareDeal() {
         else showToast(message);
         return null;
     }
-    // The timers come last, in the order of the form (the names are above them): a bad number stops the deal.
-    return validateAndSaveTimers() ? result.game : null;
+    // The timers come after the names, in the order of the form: a bad number stops the deal. The warnings switch cannot
+    // be wrong, so it is saved only once the deal is certain.
+    if (!validateAndSaveTimers()) return null;
+    gameState.settings.warnings = warningsSwitchOn();
+    return result.game;
 }

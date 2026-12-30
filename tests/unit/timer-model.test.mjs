@@ -797,12 +797,20 @@ describe('restoreDebts', () => {
 });
 
 describe('restoreTimerSettings: the debt switch', () => {
-    it('missing or not a boolean means on; a boolean stays as it was', () => {
-        assert.equal(restoreTimerSettings({ enabled: true }, DEFAULT_TIMERS).debt, true);
-        for (const value of ['no', 0, 1, null, undefined, {}, [], 'false']) assert.equal(restoreTimerSettings({ debt: value }, DEFAULT_TIMERS).debt, true, String(value));
+    it('missing or not a boolean means the default, which is OFF (opt-in); a boolean stays as it was', () => {
+        assert.equal(DEFAULT_TIMERS.debt, false);
+        assert.equal(restoreTimerSettings({ enabled: true }, DEFAULT_TIMERS).debt, false);
+        for (const value of ['no', 0, 1, null, undefined, {}, [], 'false', 'true']) assert.equal(restoreTimerSettings({ debt: value }, DEFAULT_TIMERS).debt, false, String(value));
         assert.equal(restoreTimerSettings({ debt: false }, DEFAULT_TIMERS).debt, false);
         assert.equal(restoreTimerSettings({ debt: true }, DEFAULT_TIMERS).debt, true);
-        for (const raw of [undefined, null, 5, 'x', []]) assert.equal(restoreTimerSettings(raw, DEFAULT_TIMERS).debt, true, String(raw));
+        for (const raw of [undefined, null, 5, 'x', []]) assert.equal(restoreTimerSettings(raw, DEFAULT_TIMERS).debt, false, String(raw));
+    });
+
+    it('the fallback is the one the caller gives, not a value of its own', () => {
+        const debtOn = { ...DEFAULT_TIMERS, debt: true };
+        assert.equal(restoreTimerSettings({ enabled: true }, debtOn).debt, true);
+        assert.equal(restoreTimerSettings({ debt: 'no' }, debtOn).debt, true);
+        assert.equal(restoreTimerSettings({ debt: false }, debtOn).debt, false);
     });
 });
 
